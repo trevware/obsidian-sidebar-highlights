@@ -45,6 +45,7 @@ import {
     migrateStoredDisplay,
     railAreas,
     railPinned,
+    resolveGroupMode,
     sameList,
     SMART_LISTS,
     statusOf,
@@ -77,6 +78,7 @@ import type { PaletteItem, PaletteStage } from './glass-palette';
 import { QuickAdd } from './quick-add';
 import { continueList, indentSelection, wrapSelection } from './notes-editing';
 import { createNotesEditor } from './notes-editor';
+import { forgetHeading, keepHeading, keptIn, renamedKeptHeading } from './kept-headings';
 import type { NotesEditor } from './notes-editor';
 import { SubtaskField } from './subtask-field';
 import { GlassMenu } from './glass-menu';
@@ -256,6 +258,10 @@ export class TasksTabView extends ItemView {
     private toastEl: HTMLElement | null = null;
     private toastTimer: number | null = null;
     private menuEl: HTMLElement | null = null;
+    /** The bottom bar's New heading button, shown on a note's list grouped by heading. */
+    private newHeadingButton: HTMLElement | null = null;
+    /** A new heading's name field, while it's being typed. */
+    private newHeadingField: HTMLElement | null = null;
     private menuCleanup: (() => void) | null = null;
     private cardComponent: Component | null = null;
     private palette!: GlassPalette;
@@ -287,6 +293,12 @@ export class TasksTabView extends ItemView {
         // going", Open to the side, and the notes editor never see it.
         // Claiming the tab's own shortcuts here lets them through to the tab.
         for (const key of ['Enter', 'b', 'i', 'a', 'z', 'Backspace']) this.scope.register(['Mod'], key, () => true);
+        // ⌘⇧N adds a heading to the note on screen, as in Things.
+        this.scope.register(['Mod', 'Shift'], 'n', () => {
+            if (!this.canAddHeading() || this.quickAdd.isOpen || this.newNote.isOpen || this.palette.isOpen || this.glassMenu.isOpen || this.iconPicker.isOpen) return true;
+            this.startNewHeading();
+            return false;
+        });
     }
 
     getViewType(): string {
@@ -485,6 +497,11 @@ export class TasksTabView extends ItemView {
             this.dataVersion++;
             if (this.list.kind === 'note' && this.list.path === oldPath) this.list = { ...this.list, path: file.path };
             this.scheduleRefresh(file.path);
+        }));
+        // A kept heading shows from the note's headings as Obsidian reads
+        // them, so the list catches up when they're read again.
+        this.registerEvent(this.app.metadataCache.on('changed', (file) => {
+            if (this.list.kind === 'note' && this.list.path === file.path && this.plugin.settings.keptHeadings[file.path]) this.update();
         }));
 
         this.renderTopbar();
@@ -696,7 +713,8 @@ export class TasksTabView extends ItemView {
         mtime: (path) => {
             const file = this.app.vault.getAbstractFileByPath(path);
             return file instanceof TFile ? file.stat.mtime : 0;
-        }
+        },
+        keptHeadings: (path) => keptIn(this.plugin.settings.keptHeadings[path], this.headingsOf(path))
     };
 
     private groupLabels(): GroupLabels {
@@ -823,6 +841,8 @@ export class TasksTabView extends ItemView {
         const right = bar.createDiv({ cls: 'sh-controls-group' });
         this.barButton(right, 'search', withShortcut(t('tasksTab.actions.search'), '⌘K'), () => this.openPalette());
         this.barButton(right, 'plus', withShortcut(t('tasksTab.actions.addTask'), 'Q'), () => this.openQuickAdd());
+        this.newHeadingButton = this.barButton(right, 'heading', withShortcut(t('tasksTab.actions.newHeading'), '⌘⇧N'), () => this.startNewHeading());
+        this.newHeadingButton.toggleClass('is-hidden', !this.canAddHeading());
         const display = this.barButton(right, 'sliders-horizontal', withShortcut(t('tasksTab.actions.display'), '⇧V'), (event) => this.openDisplayMenu(event.currentTarget as HTMLElement));
         display.addClass('sh-display-button');
     }
@@ -874,6 +894,7 @@ export class TasksTabView extends ItemView {
         this.renderMain(today);
         this.paintSelection(true);
         this.topbar.querySelector('.sh-display-button')?.toggleClass('has-changes', this.isDisplayChanged());
+        this.newHeadingButton?.toggleClass('is-hidden', !this.canAddHeading());
         if (before) flip(this.column, this.scroller, before, leaving ? { move: 200, enterDelay: 50, leaving, dissolve: this.finishedFamilies() } : undefined);
         this.justChanged.clear();
     }
@@ -1039,7 +1060,8 @@ export class TasksTabView extends ItemView {
             return;
         }
 
-        if (tasks.length === 0) {
+        // A note with no tasks still shows the headings kept in it.
+        if (tasks.length === 0 && !groups.some(group => group.kind === 'heading')) {
             const empty = column.createDiv({ cls: 'sh-tasks-empty' });
             const icon = empty.createDiv({ cls: 'sh-tasks-empty-icon' });
             const waiting = this.list.kind === 'note' && !this.list.path;
@@ -3061,6 +3083,9 @@ export class TasksTabView extends ItemView {
             const pinned = this.plugin.settings.pinnedNotes.includes(path);
             items.push({ id: 'pin', section: sections.actions, icon: pinned ? 'pin-off' : 'pin', label: t(pinned ? 'tasksTab.actions.unpinNote' : 'tasksTab.actions.pinNote'), keywords: 'pinned sidebar favorite star', run: () => void this.togglePinned(path) });
             items.push({ id: 'icon', section: sections.actions, icon: this.noteIcon(path) ?? 'smile-plus', label: t('tasksTab.actions.chooseIconNote'), keywords: 'icon emoji symbol picture', run: () => this.chooseNoteIcon(path) });
+            if (this.canAddHeading()) {
+                items.push({ id: 'new-heading', section: sections.actions, icon: 'heading', label: t('tasksTab.actions.newHeading'), detail: shortcut('⌘⇧N'), keywords: 'add create section group title', run: () => this.startNewHeading() });
+            }
         }
         // A list of keyboard shortcuts is no use without a keyboard.
         if (!Platform.isMobile) {
@@ -3498,6 +3523,159 @@ export class TasksTabView extends ItemView {
         return true;
     }
 
+    // ── New heading ─────────────────────────────────────────────────────
+
+    /** On a note's own list, grouped by its headings. */
+    private canAddHeading(): boolean {
+        return this.list.kind === 'note' && !!this.list.path && this.loaded
+            && resolveGroupMode(this.list, this.display().group) === 'heading'
+            && this.app.vault.getAbstractFileByPath(this.list.path) instanceof TFile;
+    }
+
+    /**
+     * A heading typed in place at the top of the note's headings, as Things
+     * adds one to a project. ↵ or clicking away adds it; Escape, or leaving
+     * it empty, doesn't. It stays in the list while it has no tasks.
+     */
+    private startNewHeading(): void {
+        if (!this.canAddHeading() || this.list.kind !== 'note') return;
+        if (this.newHeadingField?.isConnected) {
+            this.newHeadingField.querySelector('textarea')?.focus();
+            return;
+        }
+        const path = this.list.path;
+        this.setExpanded(null);
+
+        // Where the note will have it: above its first heading, under the
+        // note's title and any loose tasks at the top.
+        const title = titleOf(this.headingsOf(path));
+        const firstHeading = Array.from(this.column.querySelectorAll<HTMLElement>(':scope > .sh-group.is-heading')).find(el => {
+            const line = this.groupEls.get(el)?.add?.headingLine;
+            return line !== undefined && line !== title?.line;
+        });
+        const groupEl = createDiv({ cls: 'sh-group is-heading is-new-heading' });
+        const empty = this.column.querySelector(':scope > .sh-tasks-empty');
+        if (firstHeading) this.column.insertBefore(groupEl, firstHeading);
+        else if (empty) empty.replaceWith(groupEl);
+        else this.column.appendChild(groupEl);
+        this.newHeadingField = groupEl;
+
+        const label = groupEl.createDiv({ cls: 'sh-group-header' }).createDiv({ cls: 'sh-group-label' });
+        const editor = label.createEl('textarea', { cls: 'sh-title-editor is-heading' });
+        editor.rows = 1;
+        editor.spellcheck = true;
+        editor.placeholder = t('tasksTab.actions.newHeading');
+        editor.setAttr('enterkeyhint', 'done');
+        editor.setAttr('aria-label', t('tasksTab.actions.newHeading'));
+        for (const type of ['click', 'dblclick', 'mousedown', 'pointerdown'] as const) {
+            editor.addEventListener(type, (event) => event.stopPropagation());
+        }
+        const fit = () => {
+            editor.setCssProps({ height: 'auto' });
+            editor.setCssProps({ height: `${editor.scrollHeight}px` });
+        };
+
+        let done = false;
+        // Caught at the window, where Obsidian's own hotkeys listen, so
+        // Escape and ↵ reach the field first.
+        const onWindowKey = (event: KeyboardEvent) => {
+            if (document.activeElement !== editor || event.isComposing) return;
+            if (event.key === 'Escape' || event.key === 'Enter') {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                void finish(event.key === 'Enter').then(() => this.focusList());
+            }
+        };
+        window.addEventListener('keydown', onWindowKey, true);
+
+        const finish = async (save: boolean) => {
+            if (done) return;
+            done = true;
+            window.removeEventListener('keydown', onWindowKey, true);
+            const name = editor.value.replace(/\s+/g, ' ').trim();
+            if (!save || name === '') {
+                this.newHeadingField = null;
+                this.render();
+                return;
+            }
+            editor.disabled = true;
+            await this.addHeading(path, name);
+            this.newHeadingField = null;
+        };
+
+        editor.addEventListener('input', fit);
+        editor.addEventListener('blur', () => void finish(true));
+        groupEl.scrollIntoView({ block: 'nearest' });
+        editor.focus();
+        fit();
+    }
+
+    /** Writes a heading at the top of the note's headings and keeps it in the list. */
+    private async addHeading(path: string, name: string): Promise<void> {
+        const level = newHeadingLevel(this.headingsOf(path), undefined);
+        const file = this.app.vault.getAbstractFileByPath(path);
+        // The heading shows once Obsidian has read the note again.
+        const read = file instanceof TFile ? this.noteReadAgain(file) : Promise.resolve();
+        const placed = await this.writer.addHeading(path, name, level, 'top');
+        if (!placed) {
+            new Notice(t('tasksTab.notices.noteMissing'));
+            this.render();
+            return;
+        }
+        // A heading by that name was there already: it's the one kept.
+        const existing = placed.added.length === 0
+            ? this.headingsOf(path).find(heading => heading.title.toLowerCase() === name.toLowerCase())?.title ?? name
+            : name;
+        this.plugin.settings.keptHeadings = keepHeading(this.plugin.settings.keptHeadings, path, existing);
+        await this.plugin.saveSettings();
+        if (placed.added.length > 0) await read;
+        await this.refreshFile(path);
+        this.render(true);
+
+        const label = t('tasksTab.notices.headingAdded', { heading: truncate(existing, 40) });
+        this.undoStack.push({
+            label,
+            undo: async () => {
+                if (placed.added.length > 0) await this.writer.remove(path, placed.at, placed.added);
+                const kept = forgetHeading(this.plugin.settings.keptHeadings, path, existing);
+                if (kept) {
+                    this.plugin.settings.keptHeadings = kept;
+                    await this.plugin.saveSettings();
+                }
+                await this.refreshFile(path);
+                this.render(true);
+            }
+        });
+        if (this.undoStack.length > 50) this.undoStack.shift();
+        this.toast(label, true);
+    }
+
+    /** Resolves when Obsidian has read the note's headings again, or after a second. */
+    private noteReadAgain(file: TFile): Promise<void> {
+        return new Promise(resolve => {
+            const ref = this.app.metadataCache.on('changed', (changed) => {
+                if (changed.path !== file.path) return;
+                this.app.metadataCache.offref(ref);
+                window.clearTimeout(timer);
+                resolve();
+            });
+            const timer = window.setTimeout(() => {
+                this.app.metadataCache.offref(ref);
+                resolve();
+            }, 1000);
+        });
+    }
+
+    /** A heading renamed or deleted in the tab is kept, or forgotten, along with it. */
+    private renameKept(path: string, from: string, to: string | null): void {
+        const kept = to === null
+            ? forgetHeading(this.plugin.settings.keptHeadings, path, from)
+            : renamedKeptHeading(this.plugin.settings.keptHeadings, path, from, to);
+        if (!kept) return;
+        this.plugin.settings.keptHeadings = kept;
+        void this.plugin.saveSettings();
+    }
+
     // ── Editing headings ────────────────────────────────────────────────
 
     /** What a heading's menu offers: add under it, rename it, change its level, move it, open it, link to it, delete it. */
@@ -3511,8 +3689,8 @@ export class TasksTabView extends ItemView {
             { label: t('tasksTab.actions.moveHeading'), icon: 'heading', run: () => this.openPalette(this.moveHeadingStage(path, heading)) },
             { label: t('tasksTab.actions.openInNote'), icon: 'arrow-up-right', divider: true, run: () => void this.openPath(path, heading.line) },
             { label: t('tasksTab.actions.copyLink'), icon: 'link', run: () => void this.copyHeadingLink(heading) },
-            { label: t('tasksTab.actions.deleteHeading'), icon: 'eraser', divider: true, run: () => void this.editHeading(path, lines => removeHeading(lines, heading), t('tasksTab.notices.headingDeleted', name)) },
-            { label: t('tasksTab.actions.deleteSection'), icon: 'trash-2', destructive: true, run: () => void this.editHeading(path, lines => deleteSection(lines, heading), t('tasksTab.notices.sectionDeleted', name)) }
+            { label: t('tasksTab.actions.deleteHeading'), icon: 'eraser', divider: true, run: () => void this.editHeading(path, lines => removeHeading(lines, heading), t('tasksTab.notices.headingDeleted', name)).then(ok => ok && this.renameKept(path, heading.title, null)) },
+            { label: t('tasksTab.actions.deleteSection'), icon: 'trash-2', destructive: true, run: () => void this.editHeading(path, lines => deleteSection(lines, heading), t('tasksTab.notices.sectionDeleted', name)).then(ok => ok && this.renameKept(path, heading.title, null)) }
         ];
     }
 
@@ -3623,6 +3801,7 @@ export class TasksTabView extends ItemView {
             this.render(true);
             return false;
         }
+        this.renameKept(path, heading.title, words);
         const safe = linkSafeHeading(words);
         const linkChanges: LineChange[] = [];
         let updated = 0;
@@ -3753,6 +3932,7 @@ export class TasksTabView extends ItemView {
             ['R', 'rename'],
             ['Q', 'addTask'],
             ['A', 'addSubtask'],
+            ['⌘⇧N', 'newHeading'],
             ['⌘K  /', 'search'],
             [this.inSidebar() ? 'G then N T U A I Q D' : 'G then T U A I Q D', 'goTo'],
             ['⇧V', 'display'],

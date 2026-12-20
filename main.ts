@@ -19,6 +19,8 @@ import { detectedHighlightColor, highlightDisplayText, stripColorMarker } from '
 import { StatusBarCounter } from './src/views/status-bar-counter';
 import { TasksTabView, VIEW_TYPE_TASKS } from './src/tasks-view/tasks-tab';
 import { renamedIcons, renamedPins } from './src/tasks-view/task-views';
+import { renamedKeptNote } from './src/tasks-view/kept-headings';
+import type { KeptHeadings } from './src/tasks-view/kept-headings';
 import { ReminderManager } from './src/managers/reminder-manager';
 import { TaskIndex } from './src/managers/task-index';
 import { REMINDER_LEADS } from './src/tasks-view/reminders';
@@ -189,6 +191,7 @@ export interface CommentPluginSettings {
     quickAddPreview: boolean; // Quick add shows the Markdown line it will write
     pinnedNotes: string[]; // Notes pinned to the top of the Tasks tab's sidebar, in the order they were pinned
     noteIcons: Record<string, string>; // A Lucide icon chosen for a note in the Tasks tab, by the note's path
+    keptHeadings: KeptHeadings; // Headings made with New heading, shown in their note's list even with no tasks, by the note's path
     taskReminders: boolean; // Show a reminder at a task's time while Obsidian is open
     taskReminderLead: number; // Minutes before a task's time its reminder shows
     calendar: CalendarConnection | null; // The calendar dated tasks sync to, shared by every device
@@ -260,6 +263,7 @@ const DEFAULT_SETTINGS: CommentPluginSettings = {
     quickAddPreview: true, // Quick add shows the Markdown it will write by default
     pinnedNotes: [], // Nothing pinned by default
     noteIcons: {}, // Notes show the page icon by default
+    keptHeadings: {}, // No headings made in the Tasks tab yet
     taskReminders: true, // Tasks with a time remind you by default
     taskReminderLead: 0, // At the task's time
     calendar: null, // Not connected
@@ -524,15 +528,17 @@ export default class HighlightCommentsPlugin extends Plugin {
                 })
             );
 
-            // A note's pin and icon follow it when it's renamed or moved, and
-            // go when it's deleted.
+            // A note's pin, icon and kept headings follow it when it's
+            // renamed or moved, and go when it's deleted.
             this.registerEvent(
                 this.app.vault.on('rename', (file, oldPath) => {
                     const pins = renamedPins(this.settings.pinnedNotes, oldPath, file.path);
                     const icons = renamedIcons(this.settings.noteIcons, oldPath, file.path);
-                    if (!pins && !icons) return;
+                    const kept = renamedKeptNote(this.settings.keptHeadings, oldPath, file.path);
+                    if (!pins && !icons && !kept) return;
                     if (pins) this.settings.pinnedNotes = pins;
                     if (icons) this.settings.noteIcons = icons;
+                    if (kept) this.settings.keptHeadings = kept;
                     void this.saveSettings();
                 })
             );
@@ -540,7 +546,12 @@ export default class HighlightCommentsPlugin extends Plugin {
                 this.app.vault.on('delete', (file) => {
                     const pinned = this.settings.pinnedNotes.includes(file.path);
                     const iconed = file.path in this.settings.noteIcons;
-                    if (!pinned && !iconed) return;
+                    const kept = renamedKeptNote(this.settings.keptHeadings, file.path, null);
+                    if (kept) this.settings.keptHeadings = kept;
+                    if (!pinned && !iconed) {
+                        if (kept) void this.saveSettings();
+                        return;
+                    }
                     if (pinned) this.settings.pinnedNotes = this.settings.pinnedNotes.filter(path => path !== file.path);
                     if (iconed) {
                         const icons = { ...this.settings.noteIcons };

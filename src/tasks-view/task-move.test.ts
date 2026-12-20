@@ -414,6 +414,18 @@ describe('addUnderNewHeading', () => {
         expect(result.first).toBe(3);
     });
 
+    it('adds a heading on its own, at the top, for New heading', () => {
+        const result = addUnderNewHeading(base, 'Ideas', 2, 'top', []);
+        expect(result.lines).toEqual(['# Excerpta', '', '## Ideas', '', '## Search', '- [ ] Index by chapter', '']);
+        expect(result.lines[result.first - 1]).toBe('## Ideas');
+    });
+
+    it('adds nothing when the note already has a heading by that name', () => {
+        const result = addUnderNewHeading(base, 'search', 2, 'top', []);
+        expect(result.lines).toEqual(base);
+        expect(result.added).toEqual([]);
+    });
+
     it('says which run of lines it added, so the add can be undone', () => {
         const result = addUnderNewHeading(base, 'Ideas', 2, 'top', ['- [ ] One']);
         const restored = [...result.lines];

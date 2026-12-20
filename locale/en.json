@@ -709,6 +709,7 @@
       "removeIcon": "Remove icon",
       "chooseIconNote": "Choose an icon for this note",
       "newNote": "New note",
+      "newHeading": "New heading",
       "moveUp": "Move up",
       "moveDown": "Move down",
       "copy": "Copy as Markdown",
@@ -866,6 +867,7 @@
       "headingRenamedLinks": "Renamed the heading to “{{heading}}” and updated {{count}} links",
       "headingLevelSet": "Made “{{heading}}” a heading {{level}}",
       "headingDeleted": "Deleted the heading “{{heading}}”",
+      "headingAdded": "Added the heading “{{heading}}”",
       "sectionDeleted": "Deleted “{{heading}}” and everything under it",
       "headingNotChanged": "Nothing changed. The note may have changed in the meantime.",
       "headingLinkCopied": "Copied a link to “{{heading}}”"
@@ -888,6 +890,7 @@
       "moveToHeading": "Move to heading",
       "addTask": "Add task",
       "addSubtask": "Add a subtask",
+      "newHeading": "New heading",
       "search": "Search and commands",
       "goTo": "Go to a list",
       "display": "Display options",

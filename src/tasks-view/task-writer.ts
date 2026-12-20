@@ -354,6 +354,23 @@ export class TaskWriter {
     }
 
     /**
+     * Adds a heading with nothing under it, at the top or bottom of the note.
+     * When the note has a heading by that name already, nothing is written
+     * and `added` is empty. Null when the note is gone.
+     */
+    async addHeading(path: string, heading: string, level: number, where: 'top' | 'bottom'): Promise<{ at: number; added: string[] } | null> {
+        const file = this.file(path);
+        if (!file) return null;
+        let placed: { at: number; added: string[] } | null = null;
+        await this.app.vault.process(file, (data) => {
+            const result = addUnderNewHeading(data.length === 0 ? [] : data.split('\n'), heading, level, where, []);
+            placed = { at: result.at, added: result.added };
+            return result.added.length === 0 ? data : result.lines.join('\n');
+        });
+        return placed;
+    }
+
+    /**
      * Makes one heading edit in a note: a rename, a new level, or lines taken
      * out. Returns the change for undo and where each line went, or null when
      * the note is gone or nothing changed.

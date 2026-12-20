@@ -709,6 +709,7 @@
       "removeIcon": "移除图标",
       "chooseIconNote": "为此笔记选择图标",
       "newNote": "新建笔记",
+      "newHeading": "新建标题",
       "moveUp": "上移",
       "moveDown": "下移",
       "copy": "复制为 Markdown",
@@ -866,6 +867,7 @@
       "headingRenamedLinks": "已将标题重命名为“{{heading}}”，并更新了 {{count}} 个链接",
       "headingLevelSet": "已将“{{heading}}”设为标题 {{level}}",
       "headingDeleted": "已删除标题“{{heading}}”",
+      "headingAdded": "已添加标题“{{heading}}”",
       "sectionDeleted": "已删除“{{heading}}”及其下的所有内容",
       "headingNotChanged": "没有任何更改。笔记可能在此期间发生了变化。",
       "headingLinkCopied": "已复制指向“{{heading}}”的链接"
@@ -888,6 +890,7 @@
       "moveToHeading": "移到标题下",
       "addTask": "添加任务",
       "addSubtask": "添加子任务",
+      "newHeading": "新建标题",
       "search": "搜索和命令",
       "goTo": "转到列表",
       "display": "显示选项",

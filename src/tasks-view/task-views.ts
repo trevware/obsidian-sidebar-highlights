@@ -247,6 +247,8 @@ export interface NoteInfo {
     folder: (path: string) => string;
     /** Last modified time, used to list the notes you've been working in first. */
     mtime: (path: string) => number;
+    /** Headings made with New heading, which a note's list shows even with no tasks under them. */
+    keptHeadings?: (path: string) => ReadonlyArray<{ line: number; title: string }>;
 }
 
 function compareFileOrder(a: Task, b: Task): number {
@@ -330,7 +332,7 @@ function single(key: string, tasks: Task[], sort: SortMode, settle?: Settle): Ta
  * order. Two headings with the same name stay apart: the first keeps the
  * plain key (so folds saved before still apply), and later ones number on.
  */
-function byHeading(path: string, tasks: Task[], sort: SortMode, settle?: Settle): TaskSection[] {
+function byHeading(path: string, tasks: Task[], sort: SortMode, settle?: Settle, kept: ReadonlyArray<{ line: number; title: string }> = []): TaskSection[] {
     const sections = new Map<string, { title: string; line?: number; tasks: Task[] }>();
     for (const task of [...tasks].sort(compareFileOrder)) {
         const title = task.section ?? '';
@@ -340,8 +342,15 @@ function byHeading(path: string, tasks: Task[], sort: SortMode, settle?: Settle)
         if (section) section.tasks.push(task);
         else sections.set(id, { title, line, tasks: [task] });
     }
+    // A kept heading with nothing under it still shows, in its place in the note.
+    let ordered = [...sections.values()];
+    const empty = kept.filter(heading => !sections.has(`line:${heading.line}`));
+    if (empty.length > 0) {
+        ordered = [...ordered, ...empty.map(heading => ({ title: heading.title, line: heading.line, tasks: [] as Task[] }))]
+            .sort((a, b) => (a.line ?? -1) - (b.line ?? -1));
+    }
     const seen = new Map<string, number>();
-    return [...sections.values()].map(section => {
+    return ordered.map(section => {
         const count = (seen.get(section.title) ?? 0) + 1;
         seen.set(section.title, count);
         return {
@@ -425,7 +434,7 @@ export function buildGroups(
         : undefined;
 
     if (mode === 'heading' && notePath) {
-        return byHeading(notePath, [...tasks], display.sort, settle).map(section => ({
+        return byHeading(notePath, [...tasks], display.sort, settle, notes.keptHeadings?.(notePath)).map(section => ({
             key: section.key,
             kind: 'heading',
             title: section.title,
