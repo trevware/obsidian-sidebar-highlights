@@ -83,7 +83,7 @@ import type { NotesEditor } from './notes-editor';
 import { SubtaskField } from './subtask-field';
 import { GlassMenu } from './glass-menu';
 import { MARKER_DEFS, markerDef } from './markers';
-import { EASE, arrive, capture, collapse, flip, motionAllowed, reveal, snapshot } from './motion';
+import { EASE, arrive, capture, collapse, flip, motionAllowed, snapshot } from './motion';
 import type { GlassMenuItem } from './glass-menu';
 import type { Destination, QuickAddPrefill } from './quick-add';
 
@@ -4030,19 +4030,19 @@ export class TasksTabView extends ItemView {
             menu.createDiv({ cls: 'sh-menu-divider' });
             // Completed tasks belong to a note's own list; the smart lists are
             // open work (and Done is all completed), so the toggles live here.
+            // Every row is always there, dimmed when it doesn't apply, so the
+            // menu keeps its size as the toggles change.
             if (this.list.kind === 'note') {
-                const showCompleted = t('tasksTab.display.showCompleted');
-                this.menuToggle(menu, showCompleted, display.showCompleted, () => this.setDisplay({ showCompleted: !display.showCompleted }), paint);
-                if (display.showCompleted) {
-                    const completedLast = this.menuToggle(menu, t('tasksTab.display.completedLast'), display.completedLast, () => this.setDisplay({ completedLast: !display.completedLast }), paint);
-                    if (this.flippedToggle === showCompleted) reveal(completedLast, 160);
-                }
+                this.menuToggle(menu, t('tasksTab.display.showCompleted'), display.showCompleted, () => this.setDisplay({ showCompleted: !display.showCompleted }), paint);
+                this.menuToggle(menu, t('tasksTab.display.completedLast'), display.completedLast, () => this.setDisplay({ completedLast: !display.completedLast }), paint, !display.showCompleted);
             }
             this.menuToggle(menu, t('tasksTab.display.showContext'), display.showContext, () => this.setDisplay({ showContext: !display.showContext }), paint);
-            if (this.isDisplayChanged()) {
-                menu.createDiv({ cls: 'sh-menu-divider' });
-                const reset = menu.createDiv({ cls: 'sh-menu-item is-quiet' });
-                reset.createDiv({ cls: 'sh-menu-label', text: t('tasksTab.display.reset') });
+            menu.createDiv({ cls: 'sh-menu-divider' });
+            const changed = this.isDisplayChanged();
+            const reset = menu.createDiv({ cls: 'sh-menu-item is-quiet' });
+            reset.toggleClass('is-disabled', !changed);
+            reset.createDiv({ cls: 'sh-menu-label', text: t('tasksTab.display.reset') });
+            if (changed) {
                 reset.addEventListener('click', () => {
                     delete this.displayByList[listKey(this.list)];
                     this.writeJson(STORAGE.display, this.displayByList);
@@ -4071,8 +4071,9 @@ export class TasksTabView extends ItemView {
         });
     }
 
-    private menuToggle(menu: HTMLElement, label: string, on: boolean, run: () => void, repaint: () => void): HTMLElement {
+    private menuToggle(menu: HTMLElement, label: string, on: boolean, run: () => void, repaint: () => void, disabled = false): HTMLElement {
         const row = menu.createDiv({ cls: 'sh-menu-item' });
+        row.toggleClass('is-disabled', disabled);
         row.createDiv({ cls: 'sh-menu-label', text: label });
         const toggle = row.createDiv({ cls: 'sh-menu-toggle' });
         // The menu is redrawn on every change, so the switch just flipped is
@@ -4082,6 +4083,7 @@ export class TasksTabView extends ItemView {
             toggle.getBoundingClientRect();
         }
         toggle.toggleClass('is-on', on);
+        if (disabled) return row;
         row.addEventListener('click', () => {
             this.flippedToggle = label;
             run();

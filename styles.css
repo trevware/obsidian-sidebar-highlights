@@ -3929,6 +3929,17 @@
     color: var(--sh-surface-mid);
 }
 
+/* A row that doesn't apply right now stays in place, dimmed, so the menu
+   keeps its size. */
+.sh-menu-item.is-disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.sh-menu-item.is-disabled:hover {
+    background-color: transparent;
+}
+
 .sh-menu-check {
     display: flex;
     align-items: center;
