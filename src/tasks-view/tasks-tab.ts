@@ -39,8 +39,10 @@ import {
     followNote,
     outsideSidebar,
     isOpenTask,
+    displayChanges,
     listCounts,
     listKey,
+    migrateStoredDisplay,
     railAreas,
     railPinned,
     sameList,
@@ -104,7 +106,10 @@ const STORAGE = {
     list: 'sidebar-highlights-tasks-list',
     sidebarList: 'sidebar-highlights-tasks-sidebar-list',
     cardHint: 'sidebar-highlights-tasks-card-hint',
-    display: 'sidebar-highlights-tasks-display',
+    /** Each list's Display choices that differ from its defaults. */
+    display: 'sidebar-highlights-tasks-display-2',
+    /** Before 2.10: every option of a list, saved whenever one changed. */
+    displayBefore: 'sidebar-highlights-tasks-display',
     collapsed: 'sidebar-highlights-tasks-collapsed',
     rail: 'sidebar-highlights-tasks-rail',
     destination: 'sidebar-highlights-tasks-destination',
@@ -175,7 +180,7 @@ export class TasksTabView extends ItemView {
     private allTasks: Task[] = [];
     private loaded = false;
     private list: ListRef = { kind: 'smart', id: 'today' };
-    private displayByList: Record<string, DisplayOptions> = {};
+    private displayByList: Record<string, Partial<DisplayOptions>> = {};
     private collapsed = new Set<string>();
     private highlightKey: string | null = null;
     private anchorKey: string | null = null;
@@ -553,7 +558,13 @@ export class TasksTabView extends ItemView {
     private restoreState(): void {
         this.placedInSidebar = this.inSidebar();
         this.list = this.storedList(this.placedInSidebar);
-        this.displayByList = this.readJson<Record<string, DisplayOptions>>(STORAGE.display, {});
+        const display = this.readJson<Record<string, Partial<DisplayOptions>> | null>(STORAGE.display, null);
+        if (display) {
+            this.displayByList = display;
+        } else {
+            this.displayByList = migrateStoredDisplay(this.readJson<unknown>(STORAGE.displayBefore, null));
+            this.writeJson(STORAGE.display, this.displayByList);
+        }
         this.collapsed = new Set(this.readJson<string[]>(STORAGE.collapsed, []));
         this.railHidden = this.readJson<boolean>(STORAGE.rail, false);
     }
@@ -563,9 +574,7 @@ export class TasksTabView extends ItemView {
     }
 
     private setDisplay(patch: Partial<DisplayOptions>): void {
-        const key = listKey(this.list);
-        this.displayByList[key] = { ...this.display(), ...patch };
-        this.writeJson(STORAGE.display, this.displayByList);
+        this.setDisplayQuiet(patch);
         this.render(true, true);
     }
 
@@ -3057,7 +3066,7 @@ export class TasksTabView extends ItemView {
     }
 
     private setDisplayQuiet(patch: Partial<DisplayOptions>): void {
-        this.displayByList[listKey(this.list)] = { ...this.display(), ...patch };
+        this.displayByList[listKey(this.list)] = displayChanges({ ...this.display(), ...patch }, this.list);
         this.writeJson(STORAGE.display, this.displayByList);
     }
 

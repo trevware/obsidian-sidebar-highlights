@@ -32,12 +32,16 @@ export interface DisplayOptions {
     showContext: boolean;
 }
 
+/**
+ * Notes stay out of the list, marked by an icon on the row as Things does,
+ * and a note's finished tasks stay in it, after the open ones.
+ */
 export const DEFAULT_DISPLAY: DisplayOptions = {
     group: 'auto',
     sort: 'file',
-    showCompleted: false,
+    showCompleted: true,
     completedLast: true,
-    showContext: true
+    showContext: false
 };
 
 export const SMART_LISTS: SmartListId[] = ['today', 'upcoming', 'anytime', 'in-progress', 'questions', 'logbook'];
@@ -88,6 +92,44 @@ export function taskKey(task: Pick<Task, 'filePath' | 'lineNumber'>): string {
 export function listDefaults(ref: ListRef): DisplayOptions {
     const byDay = ref.kind === 'smart' && (ref.id === 'today' || ref.id === 'upcoming');
     return byDay ? { ...DEFAULT_DISPLAY, sort: 'priority' } : DEFAULT_DISPLAY;
+}
+
+/**
+ * The Display choices a list keeps: only those that differ from its
+ * defaults, so a default that changes later still reaches it.
+ */
+export function displayChanges(display: DisplayOptions, ref: ListRef): Partial<DisplayOptions> {
+    const defaults = listDefaults(ref);
+    const changes: Partial<DisplayOptions> = {};
+    for (const key of Object.keys(defaults) as Array<keyof DisplayOptions>) {
+        if (display[key] !== defaults[key]) Object.assign(changes, { [key]: display[key] });
+    }
+    return changes;
+}
+
+/** The list a stored key names, for its defaults. */
+function refForKey(key: string): ListRef {
+    return key.startsWith('smart:')
+        ? { kind: 'smart', id: key.slice('smart:'.length) as SmartListId }
+        : { kind: 'note', path: key.slice('note:'.length) };
+}
+
+/**
+ * Display choices saved before notes were hidden and completed tasks shown
+ * by default. Each list saved all its options whenever one changed, so the
+ * two are dropped to let the new defaults reach it; its other choices stay.
+ */
+export function migrateStoredDisplay(stored: unknown): Record<string, Partial<DisplayOptions>> {
+    const migrated: Record<string, Partial<DisplayOptions>> = {};
+    if (!stored || typeof stored !== 'object') return migrated;
+    for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
+        if (!value || typeof value !== 'object') continue;
+        const ref = refForKey(key);
+        const { showCompleted: _completed, showContext: _context, ...kept } = value as Partial<DisplayOptions>;
+        const changes = displayChanges({ ...listDefaults(ref), ...kept }, ref);
+        if (Object.keys(changes).length > 0) migrated[key] = changes;
+    }
+    return migrated;
 }
 
 /** Due by today, or written in today's daily note without a date of its own. */

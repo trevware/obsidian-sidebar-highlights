@@ -3,7 +3,7 @@ import { addNotes, buildTaskLine, contextRange, dateTimeText, editableTitle, for
 import { titleCase } from './capitalize';
 import { parseTime } from './times';
 import { parseDateQuery, parseDateTimeQuery, parseQuickAdd, setSlashDayFirst } from './quick-parse';
-import { buildGroups, completedLast, DEFAULT_DISPLAY, followNote, listCounts, listDefaults, outsideSidebar, railAreas, movePin, railPinned, renamedIcons, renamedPins, sameList, togglePin, tasksForList, upcomingBucket } from './task-views';
+import { buildGroups, completedLast, DEFAULT_DISPLAY, displayChanges, followNote, listCounts, listDefaults, migrateStoredDisplay, outsideSidebar, railAreas, movePin, railPinned, renamedIcons, renamedPins, sameList, togglePin, tasksForList, upcomingBucket } from './task-views';
 import type { GroupLabels, NoteInfo } from './task-views';
 import type { Task } from '../../main';
 
@@ -904,5 +904,38 @@ describe('headings that share a name', () => {
         const lines = ['## Action items', '- [ ] one', '## Notes', '## Action items', '- [ ] two'];
         expect(insertionLine(lines, 'Action items', 3)).toBe(4);
         expect(insertionLine(lines, 'Action items')).toBe(1);
+    });
+});
+
+describe('Display defaults', () => {
+    const today = { kind: 'smart' as const, id: 'today' as const };
+    const note = { kind: 'note' as const, path: 'Work/Note.md' };
+
+    it('hides notes under tasks and shows completed tasks', () => {
+        expect(DEFAULT_DISPLAY.showContext).toBe(false);
+        expect(DEFAULT_DISPLAY.showCompleted).toBe(true);
+    });
+
+    it('keeps only what differs from the list\'s own defaults', () => {
+        expect(displayChanges({ ...listDefaults(today), showContext: true }, today)).toEqual({ showContext: true });
+        expect(displayChanges({ ...listDefaults(note), sort: 'priority' }, note)).toEqual({ sort: 'priority' });
+        expect(displayChanges(listDefaults(today), today)).toEqual({});
+    });
+
+    it('lets lists saved before the new defaults pick them up, keeping their other choices', () => {
+        const stored = {
+            'note:Work/Note.md': { group: 'auto', sort: 'date', showCompleted: false, completedLast: true, showContext: true },
+            'smart:today': { group: 'auto', sort: 'priority', showCompleted: false, completedLast: true, showContext: true },
+            'smart:anytime': { group: 'note', sort: 'file', showCompleted: false, completedLast: false, showContext: true }
+        };
+        expect(migrateStoredDisplay(stored)).toEqual({
+            'note:Work/Note.md': { sort: 'date' },
+            'smart:anytime': { group: 'note', completedLast: false }
+        });
+    });
+
+    it('survives stored settings it can\'t read', () => {
+        expect(migrateStoredDisplay(null)).toEqual({});
+        expect(migrateStoredDisplay({ 'smart:today': 'nonsense' })).toEqual({});
     });
 });
