@@ -5,6 +5,20 @@ All notable changes to the Sidebar Highlights and Tasks plugin will be documente
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.0] - 2026-12-20
+
+### Added
+- **New heading in a note's list.** Click **New heading** (the **H** button) at the bottom of a note's list, or press **⌘⇧N**, type a name and press ↵. The heading goes above the note's other headings and stays in the list while it's empty, ready for tasks, as headings do in Things.
+- **Task notes edit like a note.** A task's notes, in its card and in quick add, use Obsidian's own editor. Bullets, highlights and links show as you type, `[[` suggests notes, and your hotkeys like ⌘B and ⌘I work. Escape or ⌘↵ saves, and so does clicking away.
+
+### Changed
+- **Notes show as an icon.** A task with notes gets a small icon at the end of its line, the way Things marks one, so notes no longer add lines under every task. Turn on **Display → Show notes under tasks** to see them in the list again.
+- **A note's list shows its completed tasks**, after the open ones. Turn off **Display → Show completed** to hide them.
+- Note that lists you'd set up under **Display** pick up both new defaults once. Their grouping and sorting stay as you left them.
+
+### Fixed
+- **Renaming a heading keeps its look.** The name you're typing is the heading's own size and weight.
+
 ## [2.9.1] - 2026-11-07
 
 ### Fixed

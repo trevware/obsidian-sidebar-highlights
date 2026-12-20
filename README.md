@@ -136,7 +136,7 @@ Collections gather related highlights from anywhere in the vault.
 - Give any note an icon: right-click it, or its title, and choose **Choose icon…**
 - **New note**, at the bottom of the sidebar or in ⌘K, makes an empty note and opens it ready for its first task. Pick a folder from the chip in its panel, or press `/`
 
-Each list keeps its own grouping and sorting, and whether it shows completed tasks (and gathers them at the bottom), under **Display**.
+Each list keeps its own grouping and sorting, and whether it shows completed tasks (and gathers them at the bottom), under **Display**. A task with notes shows a small icon at the end of its line, the way Things marks one. Turn on **Show notes under tasks** in **Display** to see the notes in the list instead.
 
 ### Adding Tasks
 
@@ -146,7 +146,7 @@ Quick add reads Chinese too, with or without spaces: `明天下午3点给妈妈�
 
 A few rarer ways work in both languages: `someday` (某天) is two months out, `mid jan` (1月中旬) is the 15th, `end of month` (月底), `next weekend` (下个周末), `+5 days` (+5天), `tomorrow morning` (明天早上), and slash dates like `1/27`. A slash date that could go either way, like `3/4`, follows your due date format.
 
-Notes go in the box under the task's name. Click it, or press **⇧↵** (or **↓**), and write whatever you'd put in the task's card: a line of context, a link, a few bullets. Enter carries a list on, Tab indents, and **⌘↵** adds the task with its notes tucked underneath.
+Notes go in the box under the task's name. Click it, or press **⇧↵** (or **↓**), and write whatever you'd put in the task's card: a line of context, a link, a few bullets. The box edits the way a note does, so bullets, highlights and links show as you type, `[[` suggests notes, and your hotkeys work. **⌘↵** adds the task with its notes tucked underneath.
 
 <p align="center">
   <picture>
@@ -158,7 +158,7 @@ Notes go in the box under the task's name. Click it, or press **⇧↵** (or **�
 ### Working With Tasks
 
 - Click the box to complete a task, or ⌥-click it to cancel
-- Click a task to highlight it, then click again to open its card: the notes under it, its date, priority and status. Click the task's name in the card to rename it (or press **R**), and **Add subtask** adds subtasks right there
+- Click a task to highlight it, then click again to open its card: the notes under it, its date, priority and status. Click into the notes to edit them the way you'd edit a note. Click the task's name in the card to rename it (or press **R**), and **Add subtask** adds subtasks right there
 - Right-click it (or press and hold on a phone) for everything else: move it under another heading, copy it as Markdown, open it beside the note, delete it
 - Drag tasks to reorder them, or onto another heading to move them there
 - Undo any change from the message at the bottom, or with ⌘Z
@@ -173,6 +173,8 @@ A note's list groups its tasks under the note's own headings, and you can rearra
 - **Move heading** puts it somewhere else in the note, picked from a list
 - **Add a task here**, **Open in note** and **Copy link** do what they say
 - **Delete heading, keep tasks** takes out the heading line and its tasks join the section above. **Delete heading and tasks** takes out the whole section. Undo brings either one back
+
+To start a new section, click **New heading** (the **H** button) at the bottom of a note's list, or press **⌘⇧N**, and type its name. The heading goes above the note's other headings and stays in the list while it's empty, ready for tasks, as headings do in Things.
 
 <p align="center">
   <picture>
