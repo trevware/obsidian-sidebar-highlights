@@ -1315,15 +1315,16 @@ export class TasksTabView extends ItemView {
         const due = this.rowDue(task, !datesShared(group));
         const kids = progress.get(key);
         const crumb = breadcrumbFor(task, group.kind, this.noteInfo);
-        const contextHint = task.context.length > 0 && !display.showContext;
-        if (due || kids || crumb || contextHint) {
+        if (due || kids || crumb) {
             const meta = body.createDiv({ cls: 'sh-task-meta' });
             if (due) meta.createSpan({ cls: `sh-meta-date is-${due.tone}`, text: due.text });
             if (kids) meta.createSpan({ cls: 'sh-meta-item is-progress', text: `${kids.done}/${kids.total}` });
-            if (contextHint) meta.createSpan({ cls: 'sh-meta-item is-context' });
             if (crumb) meta.createSpan({ cls: 'sh-meta-crumb', text: crumb });
         }
 
+        // A task with notes says so with an icon at the end of its title's
+        // line, as Things does, unless the notes show under it.
+        if (task.context.length > 0 && !display.showContext) line.createSpan({ cls: 'sh-task-notes-icon' });
         if (display.showContext && task.context.length > 0) this.renderContextPreview(row, task);
     }
 

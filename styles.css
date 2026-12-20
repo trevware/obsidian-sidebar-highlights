@@ -2840,9 +2840,21 @@
     mask-image: var(--sh-icon-progress);
 }
 
-.sh-meta-item.is-context::before {
-    -webkit-mask-image: var(--sh-icon-context);
-    mask-image: var(--sh-icon-context);
+/* A task with notes: an icon at the end of the title's first line, as
+   Things marks one, so the notes add nothing to the row's height. */
+.sh-task-notes-icon {
+    flex: 0 0 auto;
+    width: 14px;
+    height: calc(14.5px * 1.4);
+    margin-left: auto;
+    background-color: var(--text-faint);
+    -webkit-mask: var(--sh-icon-context) center / 13px no-repeat;
+    mask: var(--sh-icon-context) center / 13px no-repeat;
+}
+
+/* An open card shows the notes themselves. */
+.sh-task-row.is-expanded .sh-task-notes-icon {
+    display: none;
 }
 
 /* Dates read as a small pill when they mean something today. */
