@@ -5,6 +5,13 @@ All notable changes to the Sidebar Highlights and Tasks plugin will be documente
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.1] - 2026-12-20
+
+### Fixed
+- **Web addresses in a task's name are links.** A `#` inside one, like `…/loop/#id=…`, no longer shows as a tag, and clicking the address opens it in your browser.
+- **Tags follow Obsidian's rule.** A tag starts after a space or at the start of a line, so `C#` and `issue#12` stay plain text. A comment with a link in it also no longer adds a stray tag to the Highlights tab's tag filter.
+- **The Display menu keeps its size.** **Completed at the bottom** and **Reset to default** stay in the menu, dimmed when they don't apply, so the menu no longer grows and shrinks as you flip its toggles.
+
 ## [2.10.0] - 2026-12-20
 
 ### Added
