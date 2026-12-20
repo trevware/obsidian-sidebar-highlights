@@ -76,6 +76,8 @@ import { GlassPalette } from './glass-palette';
 import type { PaletteItem, PaletteStage } from './glass-palette';
 import { QuickAdd } from './quick-add';
 import { continueList, indentSelection, wrapSelection } from './notes-editing';
+import { createNotesEditor } from './notes-editor';
+import type { NotesEditor } from './notes-editor';
 import { SubtaskField } from './subtask-field';
 import { GlassMenu } from './glass-menu';
 import { MARKER_DEFS, markerDef } from './markers';
@@ -349,6 +351,7 @@ export class TasksTabView extends ItemView {
             submit: (lines, destination, notes) => this.addLines(lines, destination, notes),
             capitalize: () => this.plugin.settings.capitalizeTasks,
             showPreview: () => this.plugin.settings.quickAddPreview,
+            notesEditor: (parent, options) => createNotesEditor(this.app, parent, options),
             onClose: () => this.focusList()
         });
         this.newNote = new NewNotePanel(this.main, {
@@ -1375,7 +1378,7 @@ export class TasksTabView extends ItemView {
             // line again. Notes count only while focused, since a save runs
             // with the blurred editor still on the page.
             const notesEditor = row.querySelector('.sh-card-editor');
-            const editing = row.querySelector('.sh-title-editor') !== null || (notesEditor !== null && notesEditor === document.activeElement);
+            const editing = row.querySelector('.sh-title-editor') !== null || (notesEditor !== null && notesEditor.contains(document.activeElement));
             if ((signature === this.rowSigs.get(key) && !this.justChanged.has(key)) || editing) {
                 this.rowTasks.set(key, task);
                 return;
@@ -1696,14 +1699,20 @@ export class TasksTabView extends ItemView {
         return card;
     }
 
-    /** The notes as rendered Markdown; a click (not on a link) edits them. */
+    /**
+     * The notes in Obsidian's own editor, as a note edits. Where that editor
+     * can't be had, rendered Markdown that a click (not on a link) turns
+     * into a text box.
+     */
     private paintNotes(notes: HTMLElement, task: Task): void {
         notes.empty();
         notes.removeClass('is-editing');
+        notes.onclick = null;
         this.cardComponent?.unload();
         this.cardComponent = null;
 
         const markdown = notesText(task.context);
+        if (this.liveNotes(notes, task, markdown)) return;
         if (markdown.trim() === '') {
             notes.createDiv({ cls: 'sh-card-empty', text: t('tasksTab.card.addNotes') });
         } else {
@@ -1718,6 +1727,47 @@ export class TasksTabView extends ItemView {
             if (target.closest('a, input, button, .sh-card-editor')) return;
             this.editNotes(notes, task);
         };
+    }
+
+    /**
+     * The notes in Obsidian's editor, ready to type in where they're clicked.
+     * They save when the editor loses focus (not when Obsidian does, so
+     * switching apps keeps the cursor), when the card closes or redraws, and
+     * at once for a change made without typing, like a ticked checkbox.
+     * Returns false when the editor isn't available.
+     */
+    private liveNotes(notes: HTMLElement, task: Task, original: string): boolean {
+        let saved = original;
+        let editor: NotesEditor | null = null;
+        const save = () => {
+            const markdown = editor?.value;
+            if (markdown === undefined || markdown.replace(/\s+$/, '') === saved.replace(/\s+$/, '')) return;
+            saved = markdown;
+            void this.saveNotes(task, markdown);
+        };
+        editor = createNotesEditor(this.app, notes, {
+            value: original,
+            sourcePath: task.filePath,
+            placeholder: t('tasksTab.card.addNotes'),
+            cls: 'sh-card-editor is-live',
+            onDone: () => this.focusList(),
+            onBlur: () => {
+                if (document.hasFocus()) save();
+            },
+            onChange: () => {
+                if (!editor?.hasFocus()) save();
+            }
+        });
+        if (!editor) return false;
+        const live = editor;
+        notes.addClass('is-live');
+        this.cardComponent = new Component();
+        this.cardComponent.load();
+        this.cardComponent.register(() => {
+            save();
+            live.destroy();
+        });
+        return true;
     }
 
     /**

@@ -5,6 +5,7 @@ import { parseQuickAdd } from './quick-parse';
 import type { QuickParse, TokenKind } from './quick-parse';
 import { buildTaskLine, notesLines } from './task-line';
 import { continueList, indentSelection, wrapSelection } from './notes-editing';
+import type { NotesEditor, NotesEditorOptions } from './notes-editor';
 import { titleCase, titleCaseTyped } from './capitalize';
 import { addDays, startOfWeek, weekday } from './dates';
 import { TIME_PRESETS } from './times';
@@ -52,6 +53,8 @@ export interface QuickAddHost {
     capitalize: () => boolean;
     /** Whether the panel shows the Markdown it will write; on when left out. */
     showPreview?: () => boolean;
+    /** Obsidian's own editor for the notes, or null (or left out) for a plain text box. */
+    notesEditor?: (parent: HTMLElement, options: NotesEditorOptions) => NotesEditor | null;
     onClose: () => void;
 }
 
@@ -114,6 +117,8 @@ export class QuickAdd {
     private panel: HTMLElement | null = null;
     private input: HTMLInputElement | null = null;
     private notesBox: HTMLTextAreaElement | null = null;
+    /** The notes in Obsidian's editor; the text box is the fallback. */
+    private notesEditor: NotesEditor | null = null;
     private foot: HTMLElement | null = null;
     private mirror: HTMLElement | null = null;
     private chips: HTMLElement | null = null;
@@ -175,14 +180,32 @@ export class QuickAdd {
         this.input.addEventListener('scroll', () => this.syncScroll());
         this.input.addEventListener('paste', (event) => this.handlePaste(event));
 
-        const notes = this.panel.createEl('textarea', { cls: 'sh-quickadd-notes' });
-        this.notesBox = notes;
-        notes.placeholder = t('tasksTab.quickAdd.notesPlaceholder');
-        notes.rows = 1;
-        notes.spellcheck = true;
-        notes.value = this.draft.notes ?? '';
-        notes.addEventListener('input', () => this.notesChanged());
-        notes.addEventListener('keydown', (event) => this.handleNotesKey(event, notes));
+        this.notesEditor = this.host.notesEditor?.(this.panel, {
+            value: this.draft.notes ?? '',
+            sourcePath: this.draft.destination?.path ?? '',
+            placeholder: t('tasksTab.quickAdd.notesPlaceholder'),
+            cls: 'sh-quickadd-notes is-live',
+            onDone: (key) => {
+                if (key === 'submit') void this.submit(false);
+                else this.close(true);
+            },
+            onChange: () => this.notesChanged(),
+            keys: [
+                // ↑ on the first line, or Backspace with nothing typed, goes back up to the task's name.
+                { key: 'ArrowUp', run: (editor) => editor.onFirstLine() && this.focusField() },
+                { key: 'Backspace', run: (editor) => editor.value === '' && this.focusField() }
+            ]
+        }) ?? null;
+        if (!this.notesEditor) {
+            const notes = this.panel.createEl('textarea', { cls: 'sh-quickadd-notes' });
+            this.notesBox = notes;
+            notes.placeholder = t('tasksTab.quickAdd.notesPlaceholder');
+            notes.rows = 1;
+            notes.spellcheck = true;
+            notes.value = this.draft.notes ?? '';
+            notes.addEventListener('input', () => this.notesChanged());
+            notes.addEventListener('keydown', (event) => this.handleNotesKey(event, notes));
+        }
 
         this.chips = this.panel.createDiv({ cls: 'sh-quickadd-chips' });
         if (this.host.showPreview?.() === false) this.panel.addClass('no-preview');
@@ -201,7 +224,7 @@ export class QuickAdd {
         } else {
             this.paintFoot(false);
             // The hints follow the cursor: the notes box has keys of its own.
-            this.panel.addEventListener('focusin', (event) => this.paintFoot(event.target === this.notesBox));
+            this.panel.addEventListener('focusin', (event) => this.paintFoot(this.inNotes(event.target)));
         }
 
         this.onKey = (event: KeyboardEvent) => this.handleKey(event);
@@ -214,7 +237,7 @@ export class QuickAdd {
         };
         document.addEventListener('pointerdown', this.onPointer, true);
         this.panel.addEventListener('mousedown', (event) => {
-            if (event.target !== this.input && event.target !== this.notesBox) event.preventDefault();
+            if (event.target !== this.input && !this.inNotes(event.target)) event.preventDefault();
         });
 
         this.refresh();
@@ -231,6 +254,8 @@ export class QuickAdd {
         this.onKey = null;
         this.onPointer = null;
         this.menu.close();
+        this.notesEditor?.destroy();
+        this.notesEditor = null;
         this.panel?.remove();
         this.panel = null;
         this.input = null;
@@ -266,10 +291,17 @@ export class QuickAdd {
     }
 
     private notesChanged(): void {
-        if (!this.notesBox) return;
-        this.draft.notes = this.notesBox.value;
+        const notes = this.notesEditor?.value ?? this.notesBox?.value;
+        if (notes === undefined) return;
+        this.draft.notes = notes;
         this.fitNotes();
         this.paintPreview();
+    }
+
+    /** Whether an element is in the notes, whichever kind they are. */
+    private inNotes(target: EventTarget | null): boolean {
+        if (!(target instanceof Node)) return false;
+        return this.notesEditor ? this.notesEditor.el.contains(target) : target === this.notesBox;
     }
 
     /** The notes box grows with what's in it, up to a limit set in the styles. */
@@ -281,17 +313,23 @@ export class QuickAdd {
     }
 
     private focusNotes(): void {
+        if (this.notesEditor) {
+            this.notesEditor.focus('end');
+            return;
+        }
         const box = this.notesBox;
         if (!box) return;
         box.focus({ preventScroll: true });
         box.setSelectionRange(box.value.length, box.value.length);
     }
 
-    private focusField(): void {
+    /** Returns true, for a key that moved the cursor here. */
+    private focusField(): boolean {
         const input = this.input;
-        if (!input) return;
+        if (!input) return false;
         input.focus({ preventScroll: true });
         input.setSelectionRange(input.value.length, input.value.length);
+        return true;
     }
 
     /**
@@ -539,6 +577,10 @@ export class QuickAdd {
         if (!this.isOpen || !this.input) return;
         // A menu or the note picker is up over the panel and owns the keys.
         if (this.menu.isOpen || this.panel?.hasClass('is-hidden')) return;
+        // In the notes, Obsidian's editor owns the keys, as in a note: its
+        // Escape closes and its ⌘↵ adds, after any suggestion list has had
+        // its turn.
+        if (this.notesEditor?.hasFocus()) return;
 
         // Escape and Enter work wherever the cursor went in the tab, even
         // after something took it out of the field, and typing goes back
@@ -659,6 +701,7 @@ export class QuickAdd {
             this.draft = { text: '', ignored: new Set(), destination, date: this.draft.date, priority: this.draft.priority };
             this.input.value = '';
             if (this.notesBox) this.notesBox.value = '';
+            this.notesEditor?.setValue('');
             this.refresh();
             this.fitNotes();
             this.input.focus({ preventScroll: true });

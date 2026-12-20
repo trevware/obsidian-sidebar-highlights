@@ -3109,9 +3109,23 @@
     color: var(--sh-surface-faint);
 }
 
-.sh-card-notes.is-editing {
+.sh-card-notes.is-editing,
+.sh-card-notes.is-live:focus-within {
     background-color: var(--sh-inner-well);
     box-shadow: inset 0 0 0 1px var(--sh-rule);
+}
+
+/* Obsidian's own editor, at the card's text size; everything else about
+   it is the note editor's. */
+.sh-card-editor.is-live .markdown-source-view.mod-cm6 {
+    --font-text-size: 13.5px;
+    --line-height-normal: 1.55;
+    font-size: 13.5px;
+    line-height: 1.55;
+}
+
+.sh-card-editor.is-live .cm-scroller {
+    overflow: visible;
 }
 
 .sh-card-fields {
@@ -3684,6 +3698,30 @@
 }
 
 .sh-tasks-view .sh-quickadd textarea.sh-quickadd-notes::placeholder {
+    color: var(--sh-surface-faint);
+}
+
+/* The same notes in Obsidian's own editor. */
+.sh-quickadd-notes.is-live {
+    max-height: 40vh;
+    margin-top: 2px;
+    padding: 2px 8px;
+    overflow-y: auto;
+    cursor: text;
+}
+
+.sh-quickadd-notes.is-live .markdown-source-view.mod-cm6 {
+    --font-text-size: 13.5px;
+    --line-height-normal: 1.55;
+    font-size: 13.5px;
+    line-height: 1.55;
+}
+
+.sh-quickadd-notes.is-live .cm-scroller {
+    overflow: visible;
+}
+
+.sh-quickadd-notes.is-live .cm-placeholder {
     color: var(--sh-surface-faint);
 }
 
