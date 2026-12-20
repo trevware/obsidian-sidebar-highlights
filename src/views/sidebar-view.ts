@@ -25,6 +25,7 @@ import {
     joinHighlightEntries
 } from '../utils/copy-format';
 import { HtmlHighlightParser } from '../utils/html-highlight-parser';
+import { tagsIn } from '../utils/tags';
 import { t } from '../i18n';
 
 // Private Obsidian APIs used by the sidebar (not part of the public typings).
@@ -4126,14 +4127,9 @@ export class HighlightsSidebarView extends ItemView {
             for (const content of highlight.footnoteContents) {
                 if (content.trim() !== '') {
                     // Extract hashtags from footnote content (including unicode characters and nested paths)
-                    const tagMatches = content.match(/#[\p{L}\p{N}\p{M}_/-]+/gu);
-                    if (tagMatches) {
-                        tagMatches.forEach(tag => {
-                            const tagName = tag.substring(1); // Remove the # symbol
-                            if (!tags.includes(tagName)) {
-                                tags.push(tagName);
-                            }
-                        });
+                    // Obsidian's rule for a tag, so a # in a word or a web address isn't one.
+                    for (const tagName of tagsIn(content)) {
+                        if (!tags.includes(tagName)) tags.push(tagName);
                     }
                 }
             }

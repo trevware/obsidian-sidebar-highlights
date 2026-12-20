@@ -3,6 +3,7 @@ import { stripTasksPluginMetadata } from '../utils/task-metadata';
 import { stripCalendarRef } from '../calendar/ids';
 import { stripThingsId } from '../things/ids';
 import { parseColorMarker } from '../utils/note-colors';
+import { findTags } from '../utils/tags';
 import type HighlightCommentsPlugin from '../../main';
 
 export class TaskRenderer {
@@ -107,12 +108,12 @@ export class TaskRenderer {
      * Render text with hashtags as badges (helper for markdown segments)
      */
     private renderTextWithTags(element: HTMLElement, text: string, searchTerm?: string): void {
-        const tagRegex = /#([a-zA-Z0-9_/-]+)/g;
         let lastIndex = 0;
-        let match;
         let hasMatches = false;
 
-        while ((match = tagRegex.exec(text)) !== null) {
+        // Obsidian's rule for a tag: after a space or at the start, so a # in
+        // a word or a web address stays text.
+        for (const match of findTags(text)) {
             hasMatches = true;
 
             if (match.index > lastIndex) {
@@ -120,7 +121,7 @@ export class TaskRenderer {
                 this.appendTextWithHighlight(element, textBefore, searchTerm);
             }
 
-            const tagName = match[1];
+            const tagName = match.name;
             const fullTag = `#${tagName}`;
             const tagMatches = searchTerm && fullTag.toLowerCase().includes(searchTerm.toLowerCase());
 
@@ -135,7 +136,7 @@ export class TaskRenderer {
                 attr: { 'data-tag': tagName }
             });
 
-            lastIndex = match.index + match[0].length;
+            lastIndex = match.index + match.length;
         }
 
         if (hasMatches && lastIndex < text.length) {
@@ -173,7 +174,10 @@ export class TaskRenderer {
             { regex: /==(?!\s)(.*?)(?<!\s)==/g, type: 'highlight' },
             { regex: /`([^`]+?)`/g, type: 'code' },
             { regex: /\[\[([^\]]+?)\]\]/g, type: 'wikilink' },
-            { regex: /\[([^\]]+)\]\(([^)]+)\)/g, type: 'link' }
+            { regex: /\[([^\]]+)\]\(([^)]+)\)/g, type: 'link' },
+            // A bare web address is a link, as Obsidian shows it, so nothing
+            // in it reads as a tag, emphasis or a highlight.
+            { regex: /https?:\/\/[^\s<>]+/g, type: 'url' }
         ];
 
         const matches: Array<{start: number, end: number, type: string, content?: string, text?: string, url?: string}> = [];
@@ -182,7 +186,10 @@ export class TaskRenderer {
             let match;
             pattern.regex.lastIndex = 0;
             while ((match = pattern.regex.exec(text)) !== null) {
-                if (pattern.type === 'link') {
+                if (pattern.type === 'url') {
+                    const url = bareUrl(match[0]);
+                    matches.push({ start: match.index, end: match.index + url.length, type: 'link', text: url, url });
+                } else if (pattern.type === 'link') {
                     matches.push({
                         start: match.index,
                         end: match.index + match[0].length,
@@ -369,4 +376,17 @@ export class TaskRenderer {
     }
 
 
+}
+
+/**
+ * A web address as written in running text, without the punctuation that
+ * ends the sentence around it: a trailing full stop or comma, and a closing
+ * bracket the address didn't open.
+ */
+export function bareUrl(match: string): string {
+    let url = match.replace(/[.,;:!?'"]+$/, '');
+    while (url.endsWith(')') && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) {
+        url = url.slice(0, -1).replace(/[.,;:!?'"]+$/, '');
+    }
+    return url;
 }

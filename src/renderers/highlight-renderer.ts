@@ -3,6 +3,7 @@ import type { Highlight } from '../../main';
 import type HighlightCommentsPlugin from '../../main';
 import { highlightDisplayText, noteColorName } from '../utils/note-colors';
 import { onLongPress } from '../utils/long-press';
+import { tagsIn } from '../utils/tags';
 
 export interface HighlightRenderOptions {
     searchTerm?: string;
@@ -711,14 +712,9 @@ export class HighlightRenderer {
         if (highlight.footnoteContents) {
             for (const content of highlight.footnoteContents) {
                 if (content.trim() !== '') {
-                    const tagMatches = content.match(/#[\p{L}\p{N}\p{M}_/-]+/gu);
-                    if (tagMatches) {
-                        tagMatches.forEach(tag => {
-                            const tagName = tag.substring(1);
-                            if (!tags.includes(tagName)) {
-                                tags.push(tagName);
-                            }
-                        });
+                    // Obsidian's rule for a tag, so a # in a word or a web address isn't one.
+                    for (const tagName of tagsIn(content)) {
+                        if (!tags.includes(tagName)) tags.push(tagName);
                     }
                 }
             }
