@@ -10,18 +10,18 @@ Collect every highlight, comment and task in your vault into one sidebar, then f
 </p>
 
 <p align="center">
-  <b>Sidebar Highlights and Tasks is free, and built in my spare time.</b><br>
-  If it earns a place in your vault, sponsoring it on GitHub keeps it going.
+  <b>Get reminders for your tasks on your phone.</b><br>
+  Power-Up puts your dated tasks in Google Calendar, Outlook or iCloud with an alert at each task's time, so your phone reminds you even with Obsidian closed. It's $3 a month or $24 a year, and the same subscription adds Describe to <a href="https://trevware.com/oriko/">Oriko</a>. Everything else in the plugin is free.
 </p>
 
 <p align="center">
-  <a href="https://github.com/sponsors/trevware">
-    <img src="https://img.shields.io/badge/Sponsor_on_GitHub-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" height="40">
+  <a href="https://trevware.com/power-up/?utm_source=sidebar-highlights&utm_medium=readme">
+    <img src="https://img.shields.io/badge/Get_Power--Up-c9391f?style=for-the-badge" alt="Get Power-Up" height="40">
   </a>
-  &nbsp;
-  <a href="https://buymeacoffee.com/trevware">
-    <img src="https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee" height="40">
-  </a>
+</p>
+
+<p align="center">
+  You can also support the plugin by <a href="https://github.com/sponsors/trevware">sponsoring it on GitHub</a> or <a href="https://buymeacoffee.com/trevware">buying me a coffee</a>.
 </p>
 
 ## Highlights
