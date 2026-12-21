@@ -5,7 +5,7 @@ All notable changes to the Sidebar Highlights and Tasks plugin will be documente
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.11.0] - 2026-12-20
 
 ### Added
 - **Move tasks to another note.** Right-click a task and choose **Move…** (or press **M**) to pick any note or heading: the task's own note comes first, then the rest. You can also drag a task onto a note in the sidebar. It lands with that note's own tasks, above its first heading, and takes its notes and subtasks along. **Move…** replaces **Move to heading**, and works on tasks selected from several notes at once. Keep in mind that a link to the task from another note (a block link) still points at the old note.
