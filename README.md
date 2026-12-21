@@ -159,8 +159,8 @@ Notes go in the box under the task's name. Click it, or press **⇧↵** (or **�
 
 - Click the box to complete a task, or ⌥-click it to cancel
 - Click a task to highlight it, then click again to open its card: the notes under it, its date, priority and status. Click into the notes to edit them the way you'd edit a note. Click the task's name in the card to rename it (or press **R**), and **Add subtask** adds subtasks right there
-- Right-click it (or press and hold on a phone) for everything else: move it under another heading, copy it as Markdown, open it beside the note, delete it
-- Drag tasks to reorder them, or onto another heading to move them there
+- Right-click it (or press and hold on a phone) for everything else: move it to another note or heading (**Move…**, or press **M**), copy it as Markdown, open it beside the note, delete it
+- Drag tasks to reorder them, onto another heading, or onto a note in the sidebar to move them into that note. A task takes its notes and subtasks with it
 - Undo any change from the message at the bottom, or with ⌘Z
 - ⌘K searches tasks, notes and commands, and **?** lists every keyboard shortcut
 

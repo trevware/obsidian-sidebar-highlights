@@ -1,4 +1,4 @@
-import { addUnderNewHeading, headingSectionEnd, moveHeading, moveTasks, newHeadingLevel, noteHeadings } from './task-move';
+import { addUnderNewHeading, headingSectionEnd, moveHeading, moveTasks, newHeadingLevel, noteHeadings, takeTasks } from './task-move';
 import type { MoveSource } from './task-move';
 
 const note = (text: string) => text.split('\n');
@@ -174,6 +174,123 @@ describe('moveTasks', () => {
             const restored = [...plan.lines];
             restored.splice(plan.change.start, plan.change.after.length, ...plan.change.before);
             expect(restored).toEqual(base);
+        });
+    });
+});
+
+describe('moving between notes', () => {
+    const from = note([
+        '# Excerpta',
+        '',
+        '## Search',
+        '- [ ] Index by chapter',
+        '- [ ] Faster search',
+        '    - Profile the query',
+        '    - [ ] Cache the tokenizer',
+        '- [ ] Highlight matches',
+        ''
+    ].join('\n'));
+
+    describe('takeTasks', () => {
+        it('takes a task out with its notes and subtasks', () => {
+            const taken = takeTasks(from, [at(from, 'Faster search')]);
+            expect(taken?.blocks).toEqual([['- [ ] Faster search', '    - Profile the query', '    - [ ] Cache the tokenizer']]);
+            expect(taken?.lines).toEqual(['# Excerpta', '', '## Search', '- [ ] Index by chapter', '- [ ] Highlight matches', '']);
+        });
+
+        it('takes a subtask inside a taken parent only once', () => {
+            const taken = takeTasks(from, [at(from, 'Cache the tokenizer'), at(from, 'Faster search')]);
+            expect(taken?.blocks).toHaveLength(1);
+            expect(taken?.blocks[0][0]).toBe('- [ ] Faster search');
+        });
+
+        it('says where the lines that stay went', () => {
+            const taken = takeTasks(from, [at(from, 'Faster search')]);
+            expect(taken?.lineMap.get(7)).toBe(4);
+            expect(taken?.lineMap.get(3)).toBe(3);
+            expect(taken?.lineMap.has(5)).toBe(false);
+        });
+
+        it('closes up the gap it leaves to one blank line', () => {
+            const lines = note(['# Wedding', '', '- [ ] Pick the date', '', '## Venue'].join('\n'));
+            const taken = takeTasks(lines, [at(lines, 'Pick the date')]);
+            expect(taken?.lines).toEqual(['# Wedding', '', '## Venue']);
+            if (!taken) throw new Error('expected tasks');
+            const restored = [...taken.lines];
+            restored.splice(taken.change.start, taken.change.after.length, ...taken.change.before);
+            expect(restored).toEqual(lines);
+        });
+
+        it('takes nothing when a task is gone', () => {
+            expect(takeTasks(from, [{ line: 4, text: 'Not here' }])).toBeNull();
+        });
+
+        it('describes the change so it can be put back', () => {
+            const taken = takeTasks(from, [at(from, 'Faster search'), at(from, 'Index by chapter')]);
+            if (!taken) throw new Error('expected tasks');
+            const restored = [...taken.lines];
+            restored.splice(taken.change.start, taken.change.after.length, ...taken.change.before);
+            expect(restored).toEqual(from);
+        });
+    });
+
+    describe('placing them in another note', () => {
+        const block = ['- [ ] Faster search', '    - Profile the query'];
+
+        it('puts them under the note\'s title, above its first section', () => {
+            const lines = note(['# Wedding', '- [ ] Book the venue', '', '## Guests', '- [ ] Send invites'].join('\n'));
+            const plan = moveTasks(lines, [], { kind: 'loose' }, [block]);
+            expect(plan?.lines).toEqual(['# Wedding', '- [ ] Book the venue', '- [ ] Faster search', '    - Profile the query', '', '## Guests', '- [ ] Send invites']);
+            expect(plan?.landed).toEqual([2]);
+        });
+
+        it('keeps the blank line under a title when nothing sits there yet', () => {
+            const lines = note(['# Wedding', '', '## Venue', '- [ ] Call the venue'].join('\n'));
+            const plan = moveTasks(lines, [], { kind: 'loose' }, [['- [ ] Pick the date']]);
+            expect(plan?.lines).toEqual(['# Wedding', '', '- [ ] Pick the date', '', '## Venue', '- [ ] Call the venue']);
+            expect(plan?.landed).toEqual([2]);
+        });
+
+        it('puts them above the first heading of a note with no title, after its properties', () => {
+            const lines = note(['---', 'tags: [x]', '---', '## Guests', '- [ ] Send invites', '', '## Food', '- [ ] Pick a menu'].join('\n'));
+            const plan = moveTasks(lines, [], { kind: 'loose' }, [block]);
+            expect(plan?.lines.slice(0, 6)).toEqual(['---', 'tags: [x]', '---', '- [ ] Faster search', '    - Profile the query', '## Guests']);
+        });
+
+        it('puts them at the end of a note with no headings', () => {
+            const lines = note(['- [ ] One', '- [ ] Two', '', ''].join('\n'));
+            const plan = moveTasks(lines, [], { kind: 'loose' }, [block]);
+            expect(plan?.lines).toEqual(['- [ ] One', '- [ ] Two', '- [ ] Faster search', '    - Profile the query', '', '']);
+        });
+
+        it('fills an empty note', () => {
+            const plan = moveTasks([''], [], { kind: 'loose' }, [block]);
+            expect(plan?.lines).toEqual(['- [ ] Faster search', '    - Profile the query', '']);
+        });
+
+        it('puts them at the bottom of a heading', () => {
+            const lines = note(['# Wedding', '## Guests', '- [ ] Send invites', '', '## Food', '- [ ] Pick a menu'].join('\n'));
+            const plan = moveTasks(lines, [], { kind: 'heading', heading: 'Guests' }, [block]);
+            expect(plan?.lines.slice(1, 6)).toEqual(['## Guests', '- [ ] Send invites', '- [ ] Faster search', '    - Profile the query', '']);
+        });
+
+        it('brings a subtask out to the top level, with its own notes', () => {
+            const plan = moveTasks(['- [ ] One'], [], { kind: 'loose' }, [['    - [ ] Cache the tokenizer', '        - Measure first']]);
+            expect(plan?.lines).toEqual(['- [ ] One', '- [ ] Cache the tokenizer', '    - Measure first']);
+        });
+
+        it('puts them under a new heading', () => {
+            const lines = note(['# Wedding', '', '## Guests', '- [ ] Send invites'].join('\n'));
+            const plan = moveTasks(lines, [], { kind: 'new-heading', heading: 'Search', level: 2, where: 'bottom' }, [block]);
+            expect(plan?.lines.slice(-4)).toEqual(['', '## Search', '- [ ] Faster search', '    - Profile the query']);
+            expect(plan?.landed.map(line => plan.lines[line])).toEqual(['- [ ] Faster search']);
+        });
+
+        it('lands tasks from the note itself first, then the ones coming in', () => {
+            const lines = note(['- [ ] Local', '', '## Later', '- [ ] Stay'].join('\n'));
+            const plan = moveTasks(lines, [at(lines, 'Local')], { kind: 'heading', heading: 'Later' }, [['- [ ] Incoming']]);
+            expect(plan?.lines).toEqual(['', '## Later', '- [ ] Stay', '- [ ] Local', '- [ ] Incoming']);
+            expect(plan?.landed).toEqual([3, 4]);
         });
     });
 });

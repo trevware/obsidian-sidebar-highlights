@@ -21,9 +21,11 @@ export interface MoveSource {
 /**
  * Where moved tasks land. A heading is named by its text, and '' is the part
  * of the note above the first heading. A new heading goes at the end of the
- * note, or at the top as the note's first section.
+ * note, or at the top as the note's first section. Loose is where a note's
+ * own tasks sit: under its title, or above its first heading.
  */
 export type MoveTarget =
+    | { kind: 'loose' }
     | { kind: 'before'; line: number; text: string }
     | { kind: 'after'; line: number; text: string }
     /** `line` picks between two headings with the same name: the one nearest it. */
@@ -136,6 +138,65 @@ function headingEnd(lines: string[], heading: string, near?: number): number | n
     return trimBack(lines, headings[index + 1]?.line ?? lines.length, headings[index].line + 1);
 }
 
+/**
+ * Where a task goes among the note's loose tasks: under its title when it
+ * has one, above its first section, after any properties. In a note with no
+ * sections, the end of the note. When nothing sits there yet and a blank line
+ * follows the title, the tasks go after it, with one before the next heading.
+ */
+function loosePlace(lines: string[]): { at: number; trail: string[] } {
+    const headings = noteHeadings(lines);
+    const title = titleOf(headings);
+    const first = headings.find(heading => heading !== title);
+    const floor = title ? title.line + 1 : bodyStart(lines);
+    const at = trimBack(lines, first?.line ?? lines.length, floor);
+    if (floor > 0 && at === floor && at < lines.length && lines[at].trim() === '') {
+        return { at: at + 1, trail: first?.line === at + 1 ? [''] : [] };
+    }
+    return { at, trail: [] };
+}
+
+/**
+ * The tasks' blocks, each a task line with its notes and subtasks, outermost
+ * first so a subtask inside another task's block isn't counted twice. Null
+ * when a task is gone or sits in a callout.
+ */
+function taskBlocks(lines: string[], sources: readonly MoveSource[]): Array<[number, number]> | null {
+    const ranges: Array<[number, number]> = [];
+    for (const source of sources) {
+        const index = locateTaskLine(lines, source.line, source.text);
+        if (index === -1 || parseTaskLine(lines[index])?.prefix) return null;
+        ranges.push([index, taskBlockEnd(lines, index)]);
+    }
+    ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    const blocks: Array<[number, number]> = [];
+    for (const range of ranges) {
+        const last = blocks[blocks.length - 1];
+        if (last && range[0] < last[1]) continue;
+        blocks.push(range);
+    }
+    return blocks;
+}
+
+/**
+ * The note with tasks taken out, for moving them to another note: each with
+ * its notes and subtasks. Returns the blocks taken, in the note's order, the
+ * change for undo, and where each line that stays went. Null when a task is
+ * gone or sits in a callout, so nothing moves.
+ */
+export function takeTasks(lines: string[], sources: readonly MoveSource[]): { lines: string[]; blocks: string[][]; change: MovePlan['change']; lineMap: Map<number, number> } | null {
+    const blocks = taskBlocks(lines, sources);
+    if (!blocks || blocks.length === 0) return null;
+    const inBlock = (index: number) => blocks.some(([start, end]) => index >= start && index < end);
+    // Where a task sat between two blank lines, one of them goes with it.
+    const keptOrigin = lines.map((_line, index) => index).filter(index => !inBlock(index))
+        .filter((index, i, all) => !(i > 0 && index - all[i - 1] > 1 && lines[index].trim() === '' && lines[all[i - 1]].trim() === ''));
+    const next = keptOrigin.map(index => lines[index]);
+    const lineMap = new Map<number, number>();
+    keptOrigin.forEach((old, index) => lineMap.set(old, index));
+    return { lines: next, blocks: blocks.map(([start, end]) => lines.slice(start, end)), change: changedRun(lines, next), lineMap };
+}
+
 function reindent(block: string[], indent: string): string[] {
     const base = parseTaskLine(block[0])?.indent ?? '';
     if (base === indent) return block;
@@ -158,24 +219,13 @@ export function changedRun(before: string[], after: string[]): MovePlan['change'
  * The note with the tasks moved, or null when there's nothing to do: a task
  * or the target is gone, the target is inside a task being moved, a task sits
  * in a callout, or the tasks are already where they would land.
+ *
+ * `incoming` are blocks taken out of other notes (takeTasks), which land
+ * after the note's own tasks.
  */
-export function moveTasks(lines: string[], sources: readonly MoveSource[], target: MoveTarget): MovePlan | null {
-    const ranges: Array<[number, number]> = [];
-    for (const source of sources) {
-        const index = locateTaskLine(lines, source.line, source.text);
-        if (index === -1 || parseTaskLine(lines[index])?.prefix) return null;
-        ranges.push([index, taskBlockEnd(lines, index)]);
-    }
-    if (ranges.length === 0) return null;
-
-    // Outermost first, so a subtask inside a moved parent goes with it once.
-    ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
-    const blocks: Array<[number, number]> = [];
-    for (const range of ranges) {
-        const last = blocks[blocks.length - 1];
-        if (last && range[0] < last[1]) continue;
-        blocks.push(range);
-    }
+export function moveTasks(lines: string[], sources: readonly MoveSource[], target: MoveTarget, incoming: readonly string[][] = []): MovePlan | null {
+    const blocks = taskBlocks(lines, sources);
+    if (!blocks || (blocks.length === 0 && incoming.length === 0)) return null;
     const inBlock = (index: number) => blocks.some(([start, end]) => index >= start && index < end);
     const keptOrigin = lines.map((_line, index) => index).filter(index => !inBlock(index));
     const kept = keptOrigin.map(index => lines[index]);
@@ -193,6 +243,8 @@ export function moveTasks(lines: string[], sources: readonly MoveSource[], targe
         const original = target.kind === 'before' ? index : taskBlockEnd(lines, index);
         if (blocks.some(([start, end]) => original > start && original < end)) return null;
         at = original - blocks.filter(([, end]) => end <= original).reduce((sum, [start, end]) => sum + end - start, 0);
+    } else if (target.kind === 'loose') {
+        ({ at, trail } = loosePlace(kept));
     } else if (target.kind === 'heading') {
         // The line was counted before the moved tasks came out.
         const near = target.line === undefined ? undefined : keptOrigin.filter(index => index < (target.line as number)).length;
@@ -203,8 +255,12 @@ export function moveTasks(lines: string[], sources: readonly MoveSource[], targe
         ({ at, lead, trail } = newHeadingPlace(kept, target.heading, target.level, target.where));
     }
 
-    const moved = blocks.flatMap(([start, end]) => reindent(lines.slice(start, end), indent));
-    const movedOrigin = blocks.flatMap(([start, end]) => Array.from({ length: end - start }, (_line, i) => start + i));
+    const arriving = incoming.map(block => reindent(block, indent));
+    const moved = [...blocks.flatMap(([start, end]) => reindent(lines.slice(start, end), indent)), ...arriving.flat()];
+    const movedOrigin = [
+        ...blocks.flatMap(([start, end]) => Array.from({ length: end - start }, (_line, i) => start + i)),
+        ...arriving.flatMap(block => block.map(() => -1))
+    ];
     const next = [...kept.slice(0, at), ...lead, ...moved, ...trail, ...kept.slice(at)];
     if (next.length === lines.length && next.every((line, index) => line === lines[index])) return null;
 
@@ -214,6 +270,12 @@ export function moveTasks(lines: string[], sources: readonly MoveSource[], targe
         if (old !== -1) lineMap.set(old, index);
     });
     const landed = blocks.map(([start]) => lineMap.get(start) ?? -1);
+    // Incoming blocks follow the note's own, right after the lines before them.
+    let line = at + lead.length + blocks.reduce((sum, [start, end]) => sum + end - start, 0);
+    for (const block of arriving) {
+        landed.push(line);
+        line += block.length;
+    }
     return { lines: next, change: changedRun(lines, next), lineMap, landed };
 }
 

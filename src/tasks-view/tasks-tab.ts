@@ -402,7 +402,14 @@ export class TasksTabView extends ItemView {
             },
             headingOf: (el) => this.headingGroupOf(el),
             sectionEnd: (path, line) => headingSectionEnd(this.headingsOf(path), line),
-            dropHeading: (path, heading, target) => this.moveHeadingTo(path, heading, target)
+            dropHeading: (path, heading, target) => this.moveHeadingTo(path, heading, target),
+            rail: () => (this.railHidden ? null : this.rail),
+            railNote: (el, tasks) => {
+                const path = el.closest<HTMLElement>('.sh-rail-item[data-path]')?.dataset.path;
+                if (!path || tasks.every(task => task.filePath === path)) return null;
+                return this.app.vault.getAbstractFileByPath(path) instanceof TFile ? path : null;
+            },
+            dropOnNote: (tasks, path) => this.moveToNote(tasks, path, { kind: 'loose' }, this.noteInfo.basename(path))
         });
         this.registerDomEvent(this.column, 'pointerdown', (event) => this.drag.down(event));
         this.registerDomEvent(this.contentEl, 'pointerdown', () => {
@@ -937,6 +944,7 @@ export class TasksTabView extends ItemView {
             setIcon(here.createDiv({ cls: 'sh-rail-icon' }), 'file-text');
             here.createDiv({ cls: 'sh-rail-label', text: t('tasksTab.lists.thisNote') });
             const herePath = this.thisNote().path;
+            if (herePath) here.dataset.path = herePath;
             const hereCount = this.loaded && herePath ? this.allTasks.filter(task => task.filePath === herePath && isOpenTask(task)).length : 0;
             if (hereCount) here.createDiv({ cls: 'sh-rail-count', text: String(hereCount) });
             here.addEventListener('click', () => this.setList(this.thisNote()));
@@ -3036,8 +3044,8 @@ export class TasksTabView extends ItemView {
                 items.push({ id: 'remove-date', section: sections.selection, icon: 'calendar-x', label: t('tasksTab.actions.removeDate') + scope, detail: shortcut('⇧T'), run: () => void this.setDates(targets, null) });
             }
             const moveStage = this.moveStage(targets);
-            if (moveStage) {
-                items.push({ id: 'move', section: sections.selection, icon: 'heading', label: t('tasksTab.actions.moveToHeading') + scope, detail: shortcut('M'), stage: moveStage, keywords: 'section header heading reorder new' });
+            {
+                items.push({ id: 'move', section: sections.selection, icon: 'folder-input', label: t('tasksTab.actions.move') + scope, detail: shortcut('M'), stage: moveStage, keywords: 'note section header heading reorder new' });
             }
             if (targets.length === 1) {
                 const task = targets[0];
@@ -3275,21 +3283,52 @@ export class TasksTabView extends ItemView {
         return path && tasks.every(task => task.filePath === path) ? path : null;
     }
 
-    /** Opens the heading page, or says why it can't when the tasks span notes. */
     private openMoveStage(tasks: Task[]): void {
-        const stage = this.moveStage(tasks);
-        if (stage) this.openPalette(stage);
-        else this.toast(t('tasksTab.notices.moveOneNote'), false);
+        this.openPalette(this.moveStage(tasks));
     }
 
     /**
-     * A page of the note's headings to move tasks under. Typing a name no
-     * heading has offers to create it, at the top of the note or the bottom,
-     * the one picked last time first.
+     * A page of places to move tasks to: the headings of their own note
+     * first, then every other note and its headings. Typing a name their
+     * note has no heading for offers to create it, at the top of the note or
+     * the bottom, the one picked last time first.
      */
-    private moveStage(tasks: Task[]): PaletteStage | null {
+    private moveStage(tasks: Task[]): PaletteStage {
         const path = this.sharedNote(tasks);
-        if (!path) return null;
+        const scope = tasks.length > 1 ? ` · ${tasks.length}` : '';
+        const own = path ? this.ownHeadingRows(tasks, path) : [];
+        const elsewhere: PaletteItem[] = this.destinationChoices()
+            .filter(choice => choice.path !== path)
+            .map(choice => {
+                const name = this.noteInfo.basename(choice.path);
+                const target: MoveTarget = choice.heading ? { kind: 'heading', heading: choice.heading, line: choice.headingLine } : { kind: 'loose' };
+                return {
+                    id: `move:${choice.path}#${choice.heading ?? ''}#${choice.headingLine ?? ''}`,
+                    section: '',
+                    icon: choice.heading ? 'heading' : this.noteIcon(choice.path) ?? 'file-text',
+                    label: choice.heading ?? name,
+                    sublabel: choice.heading ? name : this.noteInfo.folder(choice.path) || undefined,
+                    run: () => void this.moveToNote(tasks, choice.path, target, this.destinationLabel(choice))
+                };
+            });
+        return {
+            title: t('tasksTab.palette.moveTo') + scope,
+            placeholder: t(path ? 'tasksTab.palette.movePlaceholder' : 'tasksTab.quickAdd.destinationPlaceholder'),
+            readsQuery: true,
+            items: (query) => {
+                const name = query.trim();
+                if (!name) {
+                    if (own.length > 0 && elsewhere.length > 0) return [...own, { ...elsewhere[0], divider: true }, ...elsewhere.slice(1)];
+                    return [...own, ...elsewhere];
+                }
+                return rank(name, [...own, ...elsewhere], row => ({ primary: row.label, secondary: row.sublabel })).map(hit => hit.item);
+            },
+            footer: (query) => (path ? this.newHeadingMoveRows(tasks, path, query) : [])
+        };
+    }
+
+    /** The move page's rows for the headings of the tasks' own note, leaving out the one they're all under. */
+    private ownHeadingRows(tasks: Task[], path: string): PaletteItem[] {
         const headings = this.headingsOf(path);
         // The heading the tasks all sit under, by its line so a heading of
         // the same name elsewhere is still offered; '' is above the first.
@@ -3302,49 +3341,85 @@ export class TasksTabView extends ItemView {
             for (let i = index - 1; i >= 0; i--) if (headings[i].level < headings[index].level) return headings[i].title;
             return undefined;
         };
-        const level = newHeadingLevel(headings, tasks[0].section);
         const loose = this.allTasks.some(task => task.filePath === path && !task.section);
-        const scope = tasks.length > 1 ? ` · ${tasks.length}` : '';
-        return {
-            title: t('tasksTab.actions.moveToHeading') + scope,
-            placeholder: t('tasksTab.palette.headingPlaceholder'),
-            readsQuery: true,
-            items: (query) => {
-                const choices: Array<{ heading: string; line: number; level: number; parent?: string }> = headings
-                    .map((heading, index) => ({ heading: heading.title, line: heading.line, level: heading.level, parent: (counts.get(heading.title) ?? 0) > 1 ? parentOf(index) : undefined }))
-                    .filter(choice => `${choice.line}` !== here);
-                if (loose && here !== '') choices.unshift({ heading: '', line: -1, level: 0 });
-                const name = query.trim();
-                const shown = name
-                    ? rank(name, choices, choice => ({ primary: choice.heading || t('tasksTab.palette.noHeading') })).map(hit => hit.item)
-                    : choices;
-                const rows: PaletteItem[] = shown.map(choice => ({
-                    id: `heading:${choice.line}`,
-                    section: '',
-                    icon: choice.heading ? 'heading' : 'list',
-                    label: choice.heading || t('tasksTab.palette.noHeading'),
-                    sublabel: choice.parent,
-                    detail: choice.level ? '#'.repeat(choice.level) : undefined,
-                    run: () => void this.moveTasksTo(tasks, { kind: 'heading', heading: choice.heading, line: choice.line === -1 ? undefined : choice.line }, choice.heading || t('tasksTab.palette.noHeading'))
-                }));
-                if (name && !headings.some(heading => heading.title.toLowerCase() === name.toLowerCase())) {
-                    const last = this.readJson<'top' | 'bottom'>(STORAGE.newHeading, 'bottom');
-                    const order: Array<'top' | 'bottom'> = last === 'top' ? ['top', 'bottom'] : ['bottom', 'top'];
-                    order.forEach((where, index) => rows.push({
-                        id: `new-heading:${where}`,
-                        section: '',
-                        icon: where === 'top' ? 'arrow-up-to-line' : 'arrow-down-to-line',
-                        label: t(where === 'top' ? 'tasksTab.palette.createHeadingTop' : 'tasksTab.palette.createHeadingBottom', { heading: name }),
-                        divider: index === 0 && rows.length > 0,
-                        run: () => {
-                            this.writeJson(STORAGE.newHeading, where);
-                            void this.moveTasksTo(tasks, { kind: 'new-heading', heading: name, level, where }, name);
-                        }
-                    }));
-                }
-                return rows;
+        const choices: Array<{ heading: string; line: number; level: number; parent?: string }> = headings
+            .map((heading, index) => ({ heading: heading.title, line: heading.line, level: heading.level, parent: (counts.get(heading.title) ?? 0) > 1 ? parentOf(index) : undefined }))
+            .filter(choice => `${choice.line}` !== here);
+        if (loose && here !== '') choices.unshift({ heading: '', line: -1, level: 0 });
+        return choices.map(choice => ({
+            id: `heading:${choice.line}`,
+            section: '',
+            icon: choice.heading ? 'heading' : 'list',
+            label: choice.heading || t('tasksTab.palette.noHeading'),
+            sublabel: choice.parent,
+            detail: choice.level ? '#'.repeat(choice.level) : undefined,
+            run: () => void this.moveTasksTo(tasks, { kind: 'heading', heading: choice.heading, line: choice.line === -1 ? undefined : choice.line }, choice.heading || t('tasksTab.palette.noHeading'))
+        }));
+    }
+
+    /** The move page's rows for a heading named in the query that the tasks' note doesn't have yet. */
+    private newHeadingMoveRows(tasks: Task[], path: string, query: string): PaletteItem[] {
+        const name = query.trim();
+        const headings = this.headingsOf(path);
+        if (!name || headings.some(heading => heading.title.toLowerCase() === name.toLowerCase())) return [];
+        const level = newHeadingLevel(headings, tasks[0].section);
+        const last = this.readJson<'top' | 'bottom'>(STORAGE.newHeading, 'bottom');
+        const order: Array<'top' | 'bottom'> = last === 'top' ? ['top', 'bottom'] : ['bottom', 'top'];
+        return order.map(where => ({
+            id: `new-heading:${where}`,
+            section: '',
+            icon: where === 'top' ? 'arrow-up-to-line' : 'arrow-down-to-line',
+            label: t(where === 'top' ? 'tasksTab.quickAdd.createHeadingTop' : 'tasksTab.quickAdd.createHeadingBottom', { heading: name, note: this.noteInfo.basename(path) }),
+            run: () => {
+                this.writeJson(STORAGE.newHeading, where);
+                void this.moveTasksTo(tasks, { kind: 'new-heading', heading: name, level, where }, name);
             }
-        };
+        }));
+    }
+
+    /**
+     * Moves tasks into another note, with their notes and subtasks: among
+     * its loose tasks, or under one of its headings. The tasks can come from
+     * several notes. Rows that leave the list fade where they stood, and the
+     * notice offers a way to go and see them when they've gone.
+     */
+    private async moveToNote(tasks: Task[], path: string, target: MoveTarget, label: string): Promise<boolean> {
+        if (this.sharedNote(tasks) === path) return this.moveTasksTo(tasks, target, label);
+        const result = await this.writer.moveToNote(tasks, path, target);
+        if (!result) {
+            this.toast(t('tasksTab.notices.notMoved'), false);
+            return false;
+        }
+        const paths = result.changes.map(change => change.path);
+        await this.refreshFiles(paths);
+        this.followMoves(result.lineMaps);
+        this.selected.clear();
+        this.highlightKey = null;
+        this.render(true, true);
+        const keys = result.landed.map(line => `${path}:${line}`);
+        const shown = this.revealAdded(keys, true);
+
+        const text = tasks.length === 1
+            ? t('tasksTab.notices.movedToOne', { task: truncate(this.plainText(tasks[0]), 40), heading: label })
+            : t('tasksTab.notices.movedToMany', { count: tasks.length, heading: label });
+        this.undoStack.push({
+            label: text,
+            undo: async () => {
+                for (const change of [...result.changes].reverse()) await this.writer.undoRange(change);
+                await this.refreshFiles(paths);
+                this.render(true);
+            }
+        });
+        if (this.undoStack.length > 50) this.undoStack.shift();
+        this.toast(text, true, shown ? undefined : {
+            label: t('tasksTab.actions.show'),
+            run: () => {
+                this.pendingReveal = { keys, scroll: true };
+                this.setList({ kind: 'note', path });
+                this.revealAdded(keys, true);
+            }
+        });
+        return true;
     }
 
     /**
@@ -3356,7 +3431,7 @@ export class TasksTabView extends ItemView {
     private async moveTasksTo(tasks: Task[], target: MoveTarget, heading: string | null, reveal = true): Promise<boolean> {
         const path = this.sharedNote(tasks);
         if (!path) {
-            this.toast(t('tasksTab.notices.moveOneNote'), false);
+            this.toast(t('tasksTab.notices.notMoved'), false);
             return false;
         }
         const result = await this.writer.moveTasks(path, tasks, target);
@@ -3389,17 +3464,26 @@ export class TasksTabView extends ItemView {
      * line, and its row slides from where it was.
      */
     private followMove(path: string, lineMap: Map<number, number>): void {
-        const rekey = (key: string) => {
-            if (!key.startsWith(`${path}:`)) return key;
-            const line = lineMap.get(Number(key.slice(path.length + 1)));
-            return line === undefined ? key : `${path}:${line}`;
+        this.followMoves(new Map([[path, lineMap]]));
+    }
+
+    /** The same, across several notes; a task whose line went is let go. */
+    private followMoves(lineMaps: Map<string, Map<number, number>>): void {
+        const rekey = (key: string): string | null => {
+            const split = key.lastIndexOf(':');
+            const lineMap = lineMaps.get(key.slice(0, split));
+            if (!lineMap) return key;
+            const line = lineMap.get(Number(key.slice(split + 1)));
+            return line === undefined ? null : `${key.slice(0, split)}:${line}`;
         };
-        this.selected = new Set([...this.selected].map(rekey));
+        this.selected = new Set([...this.selected].map(rekey).filter((key): key is string => key !== null));
         if (this.highlightKey) this.highlightKey = rekey(this.highlightKey);
         if (this.expandedKey) this.expandedKey = rekey(this.expandedKey);
         const remap = new Map<string, string>();
-        for (const [from, to] of lineMap) {
-            if (from !== to) remap.set(`task:${path}:${from}`, `task:${path}:${to}`);
+        for (const [path, lineMap] of lineMaps) {
+            for (const [from, to] of lineMap) {
+                if (from !== to) remap.set(`task:${path}:${from}`, `task:${path}:${to}`);
+            }
         }
         this.flipRemap = remap;
     }
@@ -3928,7 +4012,7 @@ export class TasksTabView extends ItemView {
             ['⌃] / ⌃[', 'nudgeDate'],
             ['1 2 3 / 0', 'setPriority'],
             ['S', 'setStatus'],
-            ['M', 'moveToHeading'],
+            ['M', 'move'],
             ['R', 'rename'],
             ['Q', 'addTask'],
             ['A', 'addSubtask'],
@@ -3964,9 +4048,7 @@ export class TasksTabView extends ItemView {
             { label: t('tasksTab.actions.setPriority'), icon: 'flag', detail: shortcut('1–3'), run: () => this.openPalette(this.priorityStage(tasks)) },
             { label: t('tasksTab.actions.setStatus'), icon: 'circle-dot', detail: shortcut('S'), run: () => this.openPalette(this.statusStage(tasks)) }
         ];
-        if (this.sharedNote(tasks)) {
-            items.push({ label: t('tasksTab.actions.moveToHeading'), icon: 'heading', detail: shortcut('M'), run: () => this.openMoveStage(tasks) });
-        }
+        items.push({ label: t('tasksTab.actions.move'), icon: 'folder-input', detail: shortcut('M'), run: () => this.openMoveStage(tasks) });
         if (tasks.length === 1) {
             items.push(
                 { label: t('tasksTab.actions.addSubtask'), icon: 'corner-down-right', detail: shortcut('A'), divider: true, run: () => this.addSubtask(task) },
@@ -4130,7 +4212,7 @@ export class TasksTabView extends ItemView {
         this.bulkButton(bar, 'calendar', t('tasksTab.actions.setDate'), 'T', () => this.openPalette(this.dateStage(targets())));
         this.bulkButton(bar, 'flag', t('tasksTab.actions.setPriority'), '1–3', () => this.openPalette(this.priorityStage(targets())));
         this.bulkButton(bar, 'circle-dot', t('tasksTab.actions.setStatus'), 'S', () => this.openPalette(this.statusStage(targets())));
-        if (this.sharedNote(targets())) this.bulkButton(bar, 'heading', t('tasksTab.actions.moveToHeading'), 'M', () => this.openMoveStage(targets()));
+        this.bulkButton(bar, 'folder-input', t('tasksTab.actions.move'), 'M', () => this.openMoveStage(targets()));
         this.bulkButton(bar, 'copy', t('tasksTab.actions.copy'), '', () => void this.copyTasks(targets()));
         bar.createDiv({ cls: 'sh-bar-divider' });
         this.bulkButton(bar, 'trash-2', t('tasksTab.actions.delete'), '⌘⌫', () => this.deleteTasks(targets())).addClass('is-destructive');

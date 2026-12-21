@@ -1,8 +1,8 @@
 import { App, TFile } from 'obsidian';
 import type { Task } from '../../main';
 import { addNotes, contextRange, insertionLine, locateTaskLine, notesLines, subtaskLines, taskBlockEnd } from './task-line';
-import { addUnderNewHeading, moveHeading, moveTasks } from './task-move';
-import type { HeadingRef, HeadingTarget, MoveTarget } from './task-move';
+import { addUnderNewHeading, moveHeading, moveTasks, takeTasks } from './task-move';
+import type { HeadingRef, HeadingTarget, MovePlan, MoveTarget } from './task-move';
 import type { HeadingEdit } from './heading-edit';
 
 /** One line the Tasks tab changed, kept so the change can be undone. */
@@ -19,6 +19,16 @@ export interface MoveResult {
     /** Where each line of the note went, by its old line number. */
     lineMap: Map<number, number>;
     /** The new line of each moved task. */
+    landed: number[];
+}
+
+/** What a move into another note did, across every note it touched. */
+export interface NoteMoveResult {
+    /** Each note's change, in the order made; undone in reverse. */
+    changes: RangeChange[];
+    /** Where each line of every note touched went, by note and old line number. */
+    lineMaps: Map<string, Map<number, number>>;
+    /** The lines in the destination the moved tasks landed on. */
     landed: number[];
 }
 
@@ -313,6 +323,67 @@ export class TaskWriter {
             return plan.lines.join('\n');
         });
         return result;
+    }
+
+    /**
+     * Moves tasks, with their notes and subtasks, into another note: out of
+     * each note they're in, then into the destination in one write. Tasks
+     * already in the destination move within it. When any task can't be
+     * found, or there's nothing to do, every note is put back and it
+     * returns null.
+     */
+    async moveToNote(tasks: readonly Task[], path: string, target: MoveTarget): Promise<NoteMoveResult | null> {
+        const destination = this.file(path);
+        if (!destination) return null;
+        const bySource = new Map<string, Task[]>();
+        for (const task of tasks) {
+            if (task.filePath === path) continue;
+            bySource.set(task.filePath, [...(bySource.get(task.filePath) ?? []), task]);
+        }
+
+        const taken: RangeChange[] = [];
+        const lineMaps = new Map<string, Map<number, number>>();
+        const incoming: string[][] = [];
+        const putBack = async () => {
+            for (const change of [...taken].reverse()) await this.undoRange(change);
+        };
+        for (const [source, list] of bySource) {
+            const file = this.file(source);
+            let took = false;
+            if (file) {
+                await this.app.vault.process(file, (data) => {
+                    const result = takeTasks(data.split('\n'), list.map(task => ({ line: task.lineNumber, text: task.text })));
+                    if (!result) return data;
+                    took = true;
+                    incoming.push(...result.blocks);
+                    taken.push({ path: source, ...result.change });
+                    lineMaps.set(source, result.lineMap);
+                    return result.lines.join('\n');
+                });
+            }
+            if (!took) {
+                await putBack();
+                return null;
+            }
+        }
+
+        const local = tasks.filter(task => task.filePath === path).map(task => ({ line: task.lineNumber, text: task.text }));
+        let placed = null as MovePlan | null;
+        try {
+            await this.app.vault.process(destination, (data) => {
+                placed = moveTasks(data.split('\n'), local, target, incoming);
+                return placed ? placed.lines.join('\n') : data;
+            });
+        } catch (error) {
+            await putBack();
+            throw error;
+        }
+        if (!placed) {
+            await putBack();
+            return null;
+        }
+        lineMaps.set(path, placed.lineMap);
+        return { changes: [...taken, { path, ...placed.change }], lineMaps, landed: placed.landed };
     }
 
     /**

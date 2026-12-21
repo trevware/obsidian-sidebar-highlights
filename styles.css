@@ -2082,6 +2082,47 @@
     opacity: 0;
 }
 
+/* A task dragged over a note in the sidebar: the note lights up, and the
+   rows being carried settle back into place, faded, since they're leaving
+   this list. Their name rides along under the pointer. */
+.sh-rail-item.is-drop-target,
+.sh-rail-item.is-drop-target:hover {
+    background-color: color-mix(in srgb, var(--sh-accent) 18%, transparent);
+    color: var(--sh-accent);
+}
+
+.sh-tasks-column.is-over-rail .is-dragging {
+    opacity: 0.4;
+    box-shadow: none;
+}
+
+.sh-tasks-view .sh-drag-ghost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 280px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    pointer-events: none;
+}
+
+.sh-drag-ghost-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.sh-drag-ghost .sh-drag-count {
+    position: static;
+    flex: none;
+    transform: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .sh-tasks-rail.has-drag .sh-rail-item.is-pinned {
         transition: none;

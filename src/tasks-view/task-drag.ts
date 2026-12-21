@@ -8,6 +8,10 @@
  * anything other than the note's own order the rows stay put and the task
  * drops onto a heading instead. Escape puts everything back.
  *
+ * A task dragged over the sidebar can drop on a note there instead, which
+ * moves it into that note. The rows go back to rest while it's over the
+ * sidebar, so it's clear it isn't landing in the list.
+ *
  * In a note's own list, a heading's title drags the same way: its group
  * lifts with the groups of the smaller headings under it, and drops above
  * another heading or at the bottom, moving the section in the note.
@@ -46,6 +50,12 @@ export interface DragHost {
     sectionEnd(path: string, line: number): number;
     /** Moves a heading with its section. False when nothing moved, so the groups go back. */
     dropHeading(path: string, heading: HeadingRef, target: HeadingTarget): Promise<boolean>;
+    /** The sidebar, when it's showing, so tasks can be dropped on its notes. */
+    rail(): HTMLElement | null;
+    /** The note a sidebar row under the pointer stands for, when these tasks can move there. */
+    railNote(el: HTMLElement, tasks: Task[]): string | null;
+    /** Moves the tasks into another note. False when nothing moved, so the rows go back. */
+    dropOnNote(tasks: Task[], path: string): Promise<boolean>;
 }
 
 /** How far the pointer moves before a press becomes a drag. */
@@ -69,6 +79,10 @@ interface Lift {
     gap: DragGap<unknown> | null;
     shifts: number[];
     target: HTMLElement | null;
+    /** The sidebar note the tasks are over, and its row. */
+    note: { path: string; el: HTMLElement } | null;
+    /** The task's name, following the pointer while it's over the sidebar, and where it sits before it's moved. */
+    ghost: { el: HTMLElement; x: number; y: number } | null;
     frame: number;
     /** Makes the move for one of the plan's gaps, by its index. False when nothing moved. */
     land: (gap: number) => Promise<boolean>;
@@ -307,7 +321,7 @@ export class TaskDrag {
 
     /** Starts following the pointer with what was lifted. */
     private start(parts: Pick<Lift, 'elements' | 'tops' | 'items' | 'grabbed' | 'plan' | 'tasks' | 'startY' | 'land'>): Lift {
-        const lift: Lift = { ...parts, gap: null, shifts: parts.elements.map(() => 0), target: null, frame: 0 };
+        const lift: Lift = { ...parts, gap: null, shifts: parts.elements.map(() => 0), target: null, note: null, ghost: null, frame: 0 };
         const tick = () => {
             this.scrollNearEdge();
             this.follow(lift);
@@ -318,6 +332,14 @@ export class TaskDrag {
     }
 
     private scrollNearEdge(): void {
+        // Over the sidebar, it's the sidebar that scrolls.
+        const rail = this.host.rail();
+        const railRect = rail?.getBoundingClientRect();
+        if (rail && railRect && this.lastX >= railRect.left && this.lastX <= railRect.right) {
+            if (this.lastY < railRect.top + EDGE) rail.scrollTop -= MAX_SPEED * Math.min(1, (railRect.top + EDGE - this.lastY) / EDGE);
+            else if (this.lastY > railRect.bottom - EDGE) rail.scrollTop += MAX_SPEED * Math.min(1, (this.lastY - (railRect.bottom - EDGE)) / EDGE);
+            return;
+        }
         const rect = this.scroller.getBoundingClientRect();
         let speed = 0;
         if (this.lastY < rect.top + EDGE) speed = -MAX_SPEED * Math.min(1, (rect.top + EDGE - this.lastY) / EDGE);
@@ -328,8 +350,24 @@ export class TaskDrag {
     /** Moves the lifted rows with the pointer and slides the rest to the nearest gap. */
     private follow(lift: Lift): void {
         const { plan, elements, items } = lift;
-        const offset = this.lastY - this.column.getBoundingClientRect().top - lift.startY;
+        // Over a note in the sidebar: it lights up, and the list goes back to
+        // rest, the lifted rows faded in their own places.
+        const overNote = this.paintNote(lift);
+        const offset = overNote ? 0 : this.lastY - this.column.getBoundingClientRect().top - lift.startY;
         for (let i = plan.blockStart; i < plan.blockEnd; i++) elements[i].style.transform = `translateY(${offset}px)`;
+
+        if (overNote) {
+            this.paintTarget(lift, null);
+            if (lift.gap) {
+                lift.gap = null;
+                elements.forEach((el, i) => {
+                    if ((i >= plan.blockStart && i < plan.blockEnd) || !lift.shifts[i]) return;
+                    lift.shifts[i] = 0;
+                    el.style.removeProperty('transform');
+                });
+            }
+            return;
+        }
 
         if (plan.gaps.length > 0) {
             const gap = nearestGap(plan, lift.tops[lift.grabbed] + offset);
@@ -360,6 +398,49 @@ export class TaskDrag {
         this.paintTarget(lift, index !== -1 && items[index].kind === 'heading' ? under : null);
     }
 
+    /** Lights up the sidebar note under the pointer, when the tasks can go there. True while there is one. */
+    private paintNote(lift: Lift): boolean {
+        let note: { path: string; el: HTMLElement } | null = null;
+        const rail = lift.items && lift.tasks.length > 0 ? this.host.rail() : null;
+        const under = rail ? document.elementFromPoint(this.lastX, this.lastY) : null;
+        if (rail && under instanceof HTMLElement && rail.contains(under)) {
+            const el = under.closest<HTMLElement>('.sh-rail-item');
+            const path = el ? this.host.railNote(el, lift.tasks) : null;
+            if (el && path) note = { path, el };
+        }
+        if (note?.el !== lift.note?.el) {
+            lift.note?.el.removeClass('is-drop-target');
+            note?.el.addClass('is-drop-target');
+            this.column.toggleClass('is-over-rail', note !== null);
+        }
+        lift.note = note;
+        this.paintGhost(lift, note !== null);
+        return note !== null;
+    }
+
+    /**
+     * Over the sidebar, the row stays in the list, so the task's name rides
+     * along under the pointer, with how many tasks go when it's several.
+     */
+    private paintGhost(lift: Lift, shown: boolean): void {
+        if (!shown) {
+            lift.ghost?.el.remove();
+            lift.ghost = null;
+            return;
+        }
+        if (!lift.ghost) {
+            const root = this.column.closest<HTMLElement>('.sh-tasks-view') ?? this.column;
+            const el = root.createDiv({ cls: 'sh-glass sh-drag-ghost' });
+            const title = lift.elements[lift.grabbed]?.querySelector('.sh-task-title')?.textContent?.trim() ?? '';
+            el.createSpan({ cls: 'sh-drag-ghost-text', text: title });
+            if (lift.tasks.length > 1) el.createSpan({ cls: 'sh-drag-count', text: String(lift.tasks.length) });
+            // A pane can move what fixed means, so measure where it starts.
+            const rect = el.getBoundingClientRect();
+            lift.ghost = { el, x: rect.left, y: rect.top };
+        }
+        lift.ghost.el.style.transform = `translate(${this.lastX - lift.ghost.x + 14}px, ${this.lastY - lift.ghost.y + 10}px)`;
+    }
+
     private paintTarget(lift: Lift, target: HTMLElement | null): void {
         if (target === lift.target) return;
         lift.target?.removeClass('is-drop-target');
@@ -369,7 +450,10 @@ export class TaskDrag {
 
     private async release(press: Press, lift: Lift): Promise<void> {
         let land: (() => Promise<boolean>) | null = null;
-        if (lift.plan.gaps.length > 0) {
+        const note = lift.note;
+        if (note) {
+            land = () => this.host.dropOnNote(lift.tasks, note.path);
+        } else if (lift.plan.gaps.length > 0) {
             // Back where it started is no move at all.
             const gap = lift.gap;
             if (gap && gap.at !== lift.plan.blockStart) land = () => lift.land(lift.plan.gaps.indexOf(gap));
@@ -385,8 +469,10 @@ export class TaskDrag {
         }
         // The rows hold where they were dropped until the list redraws, and
         // then slide from there to where the move put them.
-        this.column.removeClass('has-drag');
+        this.column.removeClass('has-drag', 'is-over-rail');
         lift.target?.removeClass('is-drop-target');
+        lift.note?.el.removeClass('is-drop-target');
+        lift.ghost?.el.remove();
         const moved = await land();
         if (!moved) this.settle(lift, true);
     }
@@ -395,6 +481,11 @@ export class TaskDrag {
     private settle(lift: Lift, animate: boolean): void {
         window.cancelAnimationFrame(lift.frame);
         lift.target?.removeClass('is-drop-target');
+        lift.note?.el.removeClass('is-drop-target');
+        lift.note = null;
+        lift.ghost?.el.remove();
+        lift.ghost = null;
+        this.column.removeClass('is-over-rail');
         if (animate) this.column.addClass('has-drag');
         for (const el of lift.elements) {
             el.removeClass('is-dragging', 'is-drag-companion', 'joins-is-dragging');
