@@ -37,8 +37,17 @@ import { calendarAvailable, markDevInstall } from './src/plus/plus-client';
 import type { PlusStatus } from './src/plus/plus-client';
 import type { Extension } from '@codemirror/state';
 import type { TimeFormat } from './src/tasks-view/times';
+import { createCommentHighlight, offsetToCursorPosition } from './src/utils/comment-highlight';
 import { i18n, t } from './src/i18n';
 import { confirmAction } from './src/modals/confirm-modal';
+
+interface PrivateCommandsApi {
+    commands: { executeCommandById: (id: string) => void };
+}
+
+interface TableAwareEditor {
+    inTableCell?: boolean;
+}
 
 export interface Highlight {
     id: string;
@@ -415,14 +424,25 @@ export default class HighlightCommentsPlugin extends Plugin {
         this.addCommand({
             id: 'create-highlight',
             name: t('commands.createHighlight'),
+            icon: 'highlighter',
             editorCallback: (editor: Editor) => {
                 void this.createHighlight(editor);
             }
         });
 
         this.addCommand({
+            id: 'create-highlight-with-comment',
+            name: t('commands.createHighlightWithComment'),
+            icon: 'message-square-text',
+            editorCallback: (editor: Editor) => {
+                void this.createHighlight(editor, true);
+            }
+        });
+
+        this.addCommand({
             id: 'open-highlights-sidebar',
             name: t('commands.toggle'),
+            icon: 'panel-left-open',
             callback: () => {
                 void this.toggleView();
             }
@@ -433,10 +453,18 @@ export default class HighlightCommentsPlugin extends Plugin {
                 if (editor.getSelection()) {
                     menu.addItem((item) => {
                         item
-                            .setTitle('Create highlight')
+                            .setTitle(t('commands.createHighlight'))
                             .setIcon('highlighter')
                             .onClick(() => {
                                 void this.createHighlight(editor);
+                            });
+                    });
+                    menu.addItem((item) => {
+                        item
+                            .setTitle(t('commands.createHighlightWithComment'))
+                            .setIcon('message-square-text')
+                            .onClick(() => {
+                                void this.createHighlight(editor, true);
                             });
                     });
                 }
@@ -806,7 +834,7 @@ export default class HighlightCommentsPlugin extends Plugin {
         }
     }
 
-    async createHighlight(editor: Editor) {
+    async createHighlight(editor: Editor, withComment = false) {
         const selection = editor.getSelection();
         if (!selection) {
             new Notice('Please select some text first');
@@ -839,8 +867,33 @@ export default class HighlightCommentsPlugin extends Plugin {
         fileHighlights.push(highlight);
         this.highlights.set(file.path, fileHighlights);
 
-        const highlightedText = `==${selection}==`;
-        editor.replaceSelection(highlightedText);
+        const commentHighlight = withComment
+            ? createCommentHighlight(selection, this.settings.useInlineFootnotes)
+            : null;
+        if (commentHighlight) {
+            const cursorPos = offsetToCursorPosition(
+                fromCursor,
+                commentHighlight.replacement,
+                commentHighlight.cursorOffset
+            );
+            editor.transaction({
+                changes: [{ from: fromCursor, to: toCursor, text: commentHighlight.replacement }],
+                selection: { from: cursorPos }
+            });
+            editor.focus();
+            if (commentHighlight.commentStyle === 'standard') {
+                const insertFootnote = () => {
+                    (this.app as App & PrivateCommandsApi).commands.executeCommandById('editor:insert-footnote');
+                };
+                if ((editor as Editor & TableAwareEditor).inTableCell) {
+                    window.setTimeout(insertFootnote, 0);
+                } else {
+                    insertFootnote();
+                }
+            }
+        } else {
+            editor.replaceSelection(`==${selection}==`);
+        }
         this.refreshSidebar();
         new Notice('Highlight created');
     }

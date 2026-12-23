@@ -8,7 +8,7 @@ import { HighlightRenderer, HighlightRenderOptions } from '../renderers/highligh
 import { InlineFootnoteManager } from '../managers/inline-footnote-manager';
 import { SearchParser, SearchToken, ParsedSearch, ASTNode, OperatorNode, FilterNode, TextNode } from '../utils/search-parser';
 import { SimpleSearchManager } from '../managers/simple-search-manager';
-import { STANDARD_FOOTNOTE_REGEX, FOOTNOTE_VALIDATION_REGEX } from '../utils/regex-patterns';
+import { FOOTNOTE_SEQUENCE_REGEX, STANDARD_FOOTNOTE_REGEX, FOOTNOTE_VALIDATION_REGEX } from '../utils/regex-patterns';
 import { compareHighlights, SortFallback, SortMode } from '../utils/sort-order';
 import { isCommentsToggleOn, nextCommentsToggleState } from '../utils/comments-toggle';
 import { isInFolder, parentFolderPath } from '../utils/folder-scope';
@@ -2415,7 +2415,7 @@ export class HighlightsSidebarView extends ItemView {
                 // Get the line at the end position
                 const line = editor.getLine(highlightEndPos.line);
                 const afterHighlight = line.substring(highlightEndPos.ch);
-                const footnoteEndMatch = afterHighlight.match(/^(\s*(\[\^[a-zA-Z0-9_-]+\]|\^\[[^\]]+\]))*/);
+                const footnoteEndMatch = afterHighlight.match(FOOTNOTE_SEQUENCE_REGEX);
                 let footnoteEndLength = footnoteEndMatch ? footnoteEndMatch[0].length : 0;
 
                 // If there are footnotes and content continues after them, don't include trailing whitespace
@@ -2466,7 +2466,7 @@ export class HighlightsSidebarView extends ItemView {
                 // Get the line at the end position
                 const line = editor.getLine(highlightEndPos.line);
                 const afterHighlight = line.substring(highlightEndPos.ch);
-                const footnoteEndMatch = afterHighlight.match(/^(\s*(\[\^[a-zA-Z0-9_-]+\]|\^\[[^\]]+\]))*/);
+                const footnoteEndMatch = afterHighlight.match(FOOTNOTE_SEQUENCE_REGEX);
                 let footnoteEndLength = footnoteEndMatch ? footnoteEndMatch[0].length : 0;
 
                 // If there are footnotes and content continues after them, don't include trailing whitespace
@@ -2509,7 +2509,7 @@ export class HighlightsSidebarView extends ItemView {
                 // Get the line at the end position
                 const line = editor.getLine(highlightEndPos.line);
                 const afterHighlight = line.substring(highlightEndPos.ch);
-                const footnoteEndMatch = afterHighlight.match(/^(\s*(\[\^[a-zA-Z0-9_-]+\]|\^\[[^\]]+\]))*/);
+                const footnoteEndMatch = afterHighlight.match(FOOTNOTE_SEQUENCE_REGEX);
                 let footnoteEndLength = footnoteEndMatch ? footnoteEndMatch[0].length : 0;
 
                 // If there are footnotes and content continues after them, don't include trailing whitespace
@@ -2560,7 +2560,7 @@ export class HighlightsSidebarView extends ItemView {
                 // Get the line at the end position
                 const line = editor.getLine(highlightEndPos.line);
                 const afterHighlight = line.substring(highlightEndPos.ch);
-                const footnoteEndMatch = afterHighlight.match(/^(\s*(\[\^[a-zA-Z0-9_-]+\]|\^\[[^\]]+\]))*/);
+                const footnoteEndMatch = afterHighlight.match(FOOTNOTE_SEQUENCE_REGEX);
                 let footnoteEndLength = footnoteEndMatch ? footnoteEndMatch[0].length : 0;
 
                 // If there are footnotes and content continues after them, don't include trailing whitespace
