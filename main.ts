@@ -37,7 +37,7 @@ import { calendarAvailable, markDevInstall } from './src/plus/plus-client';
 import type { PlusStatus } from './src/plus/plus-client';
 import type { Extension } from '@codemirror/state';
 import type { TimeFormat } from './src/tasks-view/times';
-import { createCommentHighlight, offsetToCursorPosition } from './src/utils/comment-highlight';
+import { CommentStyle, createCommentHighlight, offsetToCursorPosition } from './src/utils/comment-highlight';
 import { i18n, t } from './src/i18n';
 import { confirmAction } from './src/modals/confirm-modal';
 
@@ -48,6 +48,8 @@ interface PrivateCommandsApi {
 interface TableAwareEditor {
     inTableCell?: boolean;
 }
+
+type CommentHighlightMode = CommentStyle | 'setting';
 
 export interface Highlight {
     id: string;
@@ -408,6 +410,18 @@ export default class HighlightCommentsPlugin extends Plugin {
         this.ribbonIconEl = this.addRibbonIcon('highlighter', 'Open highlights', () => {
             void this.activateView();
         });
+        this.addRibbonIcon('highlighter', t('commands.createHighlight'), () => {
+            void this.createHighlightFromActiveEditor();
+        });
+        this.addRibbonIcon('message-square-text', t('commands.createHighlightWithComment'), () => {
+            void this.createHighlightFromActiveEditor('setting');
+        });
+        this.addRibbonIcon('message-square-plus', t('commands.createHighlightWithInlineComment'), () => {
+            void this.createHighlightFromActiveEditor('inline');
+        });
+        this.addRibbonIcon('notebook-pen', t('commands.createHighlightWithFootnoteComment'), () => {
+            void this.createHighlightFromActiveEditor('standard');
+        });
 
         this.registerView(VIEW_TYPE_TASKS, (leaf) => new TasksTabView(leaf, this));
         this.addRibbonIcon('list-checks', t('commands.openTasksTab'), () => {
@@ -435,7 +449,25 @@ export default class HighlightCommentsPlugin extends Plugin {
             name: t('commands.createHighlightWithComment'),
             icon: 'message-square-text',
             editorCallback: (editor: Editor) => {
-                void this.createHighlight(editor, true);
+                void this.createHighlight(editor, 'setting');
+            }
+        });
+
+        this.addCommand({
+            id: 'create-highlight-with-inline-comment',
+            name: t('commands.createHighlightWithInlineComment'),
+            icon: 'message-square-plus',
+            editorCallback: (editor: Editor) => {
+                void this.createHighlight(editor, 'inline');
+            }
+        });
+
+        this.addCommand({
+            id: 'create-highlight-with-footnote-comment',
+            name: t('commands.createHighlightWithFootnoteComment'),
+            icon: 'notebook-pen',
+            editorCallback: (editor: Editor) => {
+                void this.createHighlight(editor, 'standard');
             }
         });
 
@@ -464,7 +496,23 @@ export default class HighlightCommentsPlugin extends Plugin {
                             .setTitle(t('commands.createHighlightWithComment'))
                             .setIcon('message-square-text')
                             .onClick(() => {
-                                void this.createHighlight(editor, true);
+                                void this.createHighlight(editor, 'setting');
+                            });
+                    });
+                    menu.addItem((item) => {
+                        item
+                            .setTitle(t('commands.createHighlightWithInlineComment'))
+                            .setIcon('message-square-plus')
+                            .onClick(() => {
+                                void this.createHighlight(editor, 'inline');
+                            });
+                    });
+                    menu.addItem((item) => {
+                        item
+                            .setTitle(t('commands.createHighlightWithFootnoteComment'))
+                            .setIcon('notebook-pen')
+                            .onClick(() => {
+                                void this.createHighlight(editor, 'standard');
                             });
                     });
                 }
@@ -834,7 +882,17 @@ export default class HighlightCommentsPlugin extends Plugin {
         }
     }
 
-    async createHighlight(editor: Editor, withComment = false) {
+    private async createHighlightFromActiveEditor(commentMode?: CommentHighlightMode) {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view) {
+            new Notice('Open a Markdown note first');
+            return;
+        }
+
+        await this.createHighlight(view.editor, commentMode);
+    }
+
+    async createHighlight(editor: Editor, commentMode?: CommentHighlightMode) {
         const selection = editor.getSelection();
         if (!selection) {
             new Notice('Please select some text first');
@@ -867,8 +925,11 @@ export default class HighlightCommentsPlugin extends Plugin {
         fileHighlights.push(highlight);
         this.highlights.set(file.path, fileHighlights);
 
-        const commentHighlight = withComment
-            ? createCommentHighlight(selection, this.settings.useInlineFootnotes)
+        const commentStyle = commentMode === 'setting'
+            ? (this.settings.useInlineFootnotes ? 'inline' : 'standard')
+            : commentMode;
+        const commentHighlight = commentStyle
+            ? createCommentHighlight(selection, commentStyle)
             : null;
         if (commentHighlight) {
             const cursorPos = offsetToCursorPosition(
